@@ -1,0 +1,14 @@
+# data, model weights, logs and all results stay local
+data/
+models/
+logs/
+results/
+
+# python and LaTeX build files
+__pycache__/
+*.pyc
+*.aux
+*.bbl
+*.blg
+*.log
+*.out

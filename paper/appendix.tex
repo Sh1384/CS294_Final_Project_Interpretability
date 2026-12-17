@@ -1,0 +1,249 @@
+% Appendix. Loaded from main.tex after \appendix.
+
+\section{Data}
+\label{app:data}
+
+Table~\ref{app:tab:datasets} lists every dataset. All of them are public, and we cite their sources in the table. We split the primary dataset by donor into two training donors, one validation donor and one test donor. We split the 106-donor dataset into 63 training, 21 validation and 22 test donors. We use the remaining T-cell, CRISPR, ChIP-seq and multiome datasets only for evaluation. For the atlas we streamed every gene-expression experiment of the human scBaseCount release through scGPT and kept a uniform random sample of token activations. We excluded 421 experiments whose metadata mention T-cell stimulation so that the atlas stays blind to the contrast.
+
+\begin{table}[!htb]
+\caption{Datasets. The third column gives the number of cells that enter the pipeline after quality control and subsampling.}
+\label{app:tab:datasets}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}p{1.1cm}p{3.3cm}p{2.7cm}p{6.0cm}@{}}
+\toprule
+Role & Dataset & Cells used & Notes \\
+\midrule
+Primary & Cano-Gamez 2020 CD4 T cells \citep{canogamez2020} & 43,112 (36,239 extracted) & sorted naive/memory, resting vs anti-CD3/CD28 $\pm$ cytokines, 5 days, 4 donors split 2/1/1 by donor \\
+Indep.\ scRNA & Szabo 2019 \citep{szabo2019} & 51,876 & blood and tissue T cells, resting vs anti-CD3/CD28 16 h \\
+Indep.\ scRNA & Soskic 2022 \citep{soskic2022} & 713,403 (80,000 used) & CD4 naive/memory, resting vs anti-CD3/CD28 16 h / 40 h / 5 d, 106 donors, same laboratory as the primary data, different donors \\
+Indep.\ CRISPR & Schmidt 2022 \citep{schmidt2022} & 7 genome-wide screens and a 71-target Perturb-seq & IL-2 / IFN-$\gamma$ / TNF-$\alpha$ CRISPRa and CRISPRi screens, CRISPRa Perturb-seq \\
+Cell types & Kang 2018 PBMC \citep{kang2018} & 24,562 & control vs IFN-$\beta$, 8 cell types, donors split 4/2/2 \\
+Multiome & Katko CD4 activation time course \citep{katko2025} & 105,072 nuclei (24,000 used) & RNA + ATAC, 0 / 2.5 / 5 / 15 h, 4 donors \\
+Multiome & 10x Genomics PBMC 10k \citep{tenx2020multiome} & 11,139 (11,095 used) & RNA + ATAC, marker-based cell types \\
+ChIP-seq & ChIP-Atlas target genes \citep{oki2018chipatlas,zou2024chipatlas} & 19 factors, 4--676 experiments each & hg38, TSS $\pm$ 1 kb \\
+Atlas & scBaseCount \citep{youngblood2025scbasecount}, release 2025-02-25 & 243,573, 1,054,736 and 92.2 M (full release) & 163 / 708 / 14,771 experiments, no cell-type labels \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method details}
+\label{app:methods}
+
+\paragraph{Dictionaries.} We fit all dictionaries on training donors only, using about 1.9 million gene-token activations per layer for scGPT. The TopK SAE has 2{,}048 latents, $k=32$, a unit-norm decoder and an auxiliary loss for dead latents. Its unexplained variance is about 0.09 on scGPT and no latents are dead. For ICA we steer along the mixing column of each component.
+
+\paragraph{Interventions.} Additive steering sets $h \leftarrow h + \alpha g u$ at every non-padding token. SAE clamping encodes each token, sets the selected latents to their mean activation in activated training cells, decodes, and adds back the SAE reconstruction error. The projection clamp sets $u^\top h$ to its mean value in activated training cells and leaves the orthogonal complement unchanged.
+
+\paragraph{Metric revisions.} We revised two metric definitions during development. We first computed E in whitened PCA space. Whitening inflated low-variance directions and made every perturbation look off-target, so we switched to unwhitened PCA space after a validation run on PBMCs and before any T-cell result existed. We first computed S as the raw fraction of unchanged labels. Over-steering can collapse all cells onto one label, in which case the raw fraction returns the majority-class share. We replaced it with the class-balanced version after seeing T-cell results. The ranking of methods was the same before and after this change. We chose layer 9 for the detailed scGPT figures because it has the highest held-out composite, and we report all layers in Table~\ref{app:tab:scgpt_composite}.
+
+\paragraph{Uncertainty.}
+\label{app:uncertainty}
+A paired bootstrap over source and target cells (300 draws) gives 95\% intervals of at most $\pm0.01$ on the composite for scGPT and $\pm0.02$ for the other models. The two donor folds differ by a median of 0.005 and a maximum of 0.02 on scGPT. On the 106-donor dataset a bootstrap over whole donors moves the composite by about $\pm0.01$. PCA, ICA and \dom{} are single fits, and we did not quantify their fit-to-fit variation. The standard deviation across SAE seeds reaches 0.17 for a single feature, which exceeds every other source of uncertainty that we measured.
+
+\paragraph{Compute.} Each GPU job used a single NVIDIA H100 through Slurm. Streaming the full atlas through scGPT was the largest workload and took 16 GPU jobs and about 1.5 hours of wall-clock time. We used PyTorch \citep{paszke2019pytorch}, scanpy \citep{wolf2018scanpy}, scikit-learn \citep{pedregosa2011sklearn} and decoupler \citep{badia2022decoupler}.
+
+\begin{table}[!htb]
+\caption{Composite score on scGPT by steered layer for CD4 T-cell activation on held-out donors. SAE rows are means over five seeds and the random row is the mean of six directions.}
+\label{app:tab:scgpt_composite}
+\centering\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Method & L1 & L3 & L5 & L7 & L9 & L11 \\
+\midrule
+Diff-of-means & 0.57 & 0.61 & 0.61 & 0.61 & \textbf{0.68} & 0.57 \\
+PCA top-10 & 0.39 & 0.52 & 0.65 & 0.64 & 0.65 & 0.57 \\
+ICA top-10 & 0.42 & 0.48 & 0.55 & 0.64 & 0.63 & 0.59 \\
+SAE top-10 & 0.22 & 0.41 & 0.41 & 0.39 & 0.43 & 0.46 \\
+ICA top-1 & 0.26 & 0.14 & 0.07 & 0.26 & 0.50 & 0.56 \\
+PCA top-1 & 0.05 & 0.12 & 0.42 & 0.45 & 0.14 & 0.40 \\
+SAE top-1 & 0.22 & 0.29 & 0.18 & 0.11 & 0.26 & 0.30 \\
+Logistic probe & 0.39 & 0.50 & 0.31 & 0.13 & 0.21 & 0.00 \\
+Random directions & 0.01 & 0.03 & 0.02 & 0.02 & 0.03 & 0.03 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Additional models}
+\label{app:models}
+
+\paragraph{Readouts.} Table~\ref{app:tab:readouts} lists the expression readout of each model. We validated every readout on unsteered cells before we looked at any steering result. The ceilings for V are similar across models, so V is roughly comparable. The readouts differ in kind, and small differences in V between models carry little meaning.
+
+\paragraph{UCE decoder.} We feed UCE's binary decoder the gene embedding followed by the cell embedding. This order is the opposite of the one in the released prediction function, which performs at chance on real cells. UCE's training code is unreleased, so we inferred the order empirically. With our order the decoder recovers marker genes with an AUROC of 0.98, against a maximum of 0.65 over 200 permutations of the gene assignment. The ranking of methods on UCE is nearly identical with and without this readout (Spearman 0.93 to 1.00 at every layer).
+
+\paragraph{Choice of layer.} The models have 12, 12, 33 and 18 layers, and we analysed a different set of layers in each. Table~\ref{tab:main} removes the choice of layer by selecting it per method on a held-out donor. Table~\ref{app:tab:layer_mean} gives the complementary view, the mean over all analysed layers with only the strength selected. The ordering of methods is the same in both views.
+
+\begin{table}[!htb]
+\caption{Composite score averaged over all analysed layers of each model (six layers for scGPT, three for the 106-donor rerun, four for TranscriptFormer, five for UCE and four for Geneformer). We select only the strength on the held-out donor. Bold marks the best value in each column.}
+\label{app:tab:layer_mean}
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Direction or intervention & scGPT & scGPT (106 donors) & TranscriptFormer & UCE & Geneformer \\
+\midrule
+Diff-of-means   & \textbf{0.61} & 0.62 & 0.67 & \textbf{0.62} & 0.07 \\
+PCA top-10      & 0.57 & \textbf{0.63} & 0.68 & 0.53 & 0.09 \\
+ICA top-10      & 0.55 & 0.36 & \textbf{0.69} & 0.47 & 0.07 \\
+SAE top-10      & 0.39 & 0.39 & 0.65 & 0.57 & 0.10 \\
+SAE clamp-10    & 0.39 & 0.20 & 0.63 & 0.58 & \textbf{0.50} \\
+SAE clamp-50    & 0.36 & 0.26 & 0.63 & 0.53 & 0.46 \\
+PCA top-1       & 0.26 & 0.58 & 0.63 & 0.35 & 0.08 \\
+ICA top-1       & 0.30 & 0.10 & 0.67 & 0.38 & 0.10 \\
+SAE top-1       & 0.23 & 0.12 & 0.51 & 0.46 & 0.13 \\
+Logistic probe  & 0.26 & 0.22 & 0.40 & 0.39 & 0.08 \\
+Random          & 0.02 & 0.02 & 0.06 & 0.02 & 0.03 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Results by layer.} Figure~\ref{app:fig:models_by_layer} and Table~\ref{app:tab:native3} report the headline directions at every analysed layer. \Dom{} and the top-10 combinations lead on TranscriptFormer and UCE and stay within about 0.05 of each other at most layers. Additive steering fails on Geneformer at every layer, and SAE clamping reaches a composite of about 0.5.
+
+\begin{table}[!htb]
+\caption{Native expression readouts and their validation on unsteered cells. The ceiling is the Spearman correlation between the decoded difference of real activated and real resting cells and the measured log fold change. It is the largest V that a perfect intervention could reach. Marker AUROC measures the recovery of cell-type marker genes on the pbmc3k dataset.}
+\label{app:tab:readouts}
+\centering\small
+\begin{tabular}{@{}lp{6.4cm}cc@{}}
+\toprule
+Model & Native readout & Ceiling for $V$ & Marker AUROC \\
+\midrule
+scGPT & MVC cell-embedding decoder & 0.62 & 0.98 \\
+Geneformer & masked-gene (MLM) head on the final \texttt{<cls>} state & 0.58 & 0.98 \\
+TranscriptFormer & count head queried with each gene's embedding from the pooled state & 0.59 & 0.98 \\
+UCE & binary expression decoder on (gene embedding, cell embedding) & 0.60 & 0.98 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/app_models_by_layer.pdf}
+\caption{Headline directions on the three additional models for CD4 T-cell activation on held-out donors. \textbf{A--C}~Composite computed as the harmonic mean of E and S only, for Geneformer, TranscriptFormer and UCE. \textbf{D--F}~Three-metric composite with each model's own expression readout. Solid lines show supervised directions and top-10 combinations, and dashed lines show single features. Bands show $\pm1$ SD over five SAE seeds or over random directions.}
+\label{app:fig:models_by_layer}
+\end{figure}
+
+\begin{table}[!htb]
+\caption{Composite score (harmonic mean of E, S and V) by layer on the three additional models, computed with each model's own expression readout. The last two rows report SAE clamping on Geneformer.}
+\label{app:tab:native3}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Method & TranscriptFormer L3 / 5 / 7 / 9 & UCE L4 / 10 / 16 / 22 / 28 & Geneformer L5 / 8 / 11 / 14 \\
+\midrule
+Diff-of-means & 0.57 / 0.71 / 0.67 / 0.74 & 0.61 / 0.53 / 0.63 / 0.68 / 0.66 & 0.13 / 0.09 / 0.00 / 0.07 \\
+PCA top-10 & 0.60 / 0.70 / 0.67 / 0.74 & 0.17 / 0.55 / 0.59 / 0.66 / 0.66 & 0.18 / 0.16 / 0.01 / 0.01 \\
+ICA top-10 & 0.62 / 0.71 / 0.65 / 0.77 & 0.48 / 0.54 / 0.65 / 0.67 / 0.00 & 0.08 / 0.11 / 0.00 / 0.08 \\
+SAE top-10 & 0.64 / 0.64 / 0.66 / 0.66 & 0.62 / 0.55 / 0.59 / 0.58 / 0.48 & 0.17 / 0.20 / 0.01 / 0.02 \\
+ICA top-1 & 0.56 / 0.71 / 0.67 / 0.75 & 0.22 / 0.51 / 0.57 / 0.61 / 0.00 & 0.19 / 0.20 / 0.01 / 0.00 \\
+PCA top-1 & 0.51 / 0.60 / 0.71 / 0.69 & 0.34 / 0.20 / 0.32 / 0.45 / 0.43 & 0.17 / 0.14 / 0.00 / 0.01 \\
+SAE top-1 & 0.49 / 0.58 / 0.54 / 0.45 & 0.56 / 0.53 / 0.50 / 0.41 / 0.29 & 0.20 / 0.23 / 0.06 / 0.03 \\
+Logistic probe & 0.29 / 0.42 / 0.54 / 0.35 & 0.43 / 0.42 / 0.39 / 0.35 / 0.36 & 0.10 / 0.01 / 0.11 / 0.10 \\
+Random & 0.04 / 0.12 / 0.06 / 0.04 & 0.00 / 0.03 / 0.04 / 0.04 / 0.00 & 0.06 / 0.04 / 0.00 / 0.00 \\
+\midrule
+SAE clamp-10  & & & \textbf{0.52 / 0.50 / 0.51 / 0.48} \\
+SAE clamp-50  & & & 0.49 / 0.46 / 0.50 / 0.38 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{SAE interventions and architectures}
+\label{app:sae}
+
+Figure~\ref{app:fig:sae_interventions} compares the forms of intervention. On scGPT, SAE clamping does not reach additive \dom{} at any layer. On Geneformer, clamping 10 or 50 features steers at every layer, including the layers where every additive direction fails. Making \dom{} state-dependent through the projection clamp changes little on scGPT, Geneformer and TranscriptFormer and helps modestly on UCE. The Geneformer advantage therefore comes from the SAE basis.
+
+Figure~\ref{app:fig:sae_architectures} repeats the comparison for TopK, BatchTopK, L1, JumpReLU and Gated SAEs at 2{,}048 latents and five seeds each. The architectures agree on every model. The best SAE intervention stays below \dom{} on scGPT, close to it on TranscriptFormer and UCE, and well above it on Geneformer.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/app_sae_interventions.pdf}
+\caption{Form of the intervention on all four models (three-metric composite, held-out donors). \textbf{A}~scGPT. \textbf{B}~Geneformer. \textbf{C}~TranscriptFormer. \textbf{D}~UCE. Blue lines show \dom{} applied additively (solid) and as a projection clamp (dashed). Gold lines show the additive SAE top-10 combination and SAE clamping of 1, 10 or 50 features, averaged over five seeds. The orange dashed line shows projection-clamped PCA top-10 and the grey line shows projection-clamped random directions.}
+\label{app:fig:sae_interventions}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/app_sae_architectures.pdf}
+\caption{Five SAE architectures on four models (three-metric composite, held-out donors). \textbf{A, E}~scGPT layers 7 and 9. \textbf{B, F}~Geneformer (GF) layers 5 and 8. \textbf{C, G}~TranscriptFormer (TF) layers 3 and 7. \textbf{D, H}~UCE layers 16 and 22. Markers show means over five seeds and vertical bars show $\pm1$ SD. The blue line shows additive \dom.}
+\label{app:fig:sae_architectures}
+\end{figure}
+
+\section{Atlas-trained dictionaries}
+\label{app:atlas}
+
+Table~\ref{app:tab:atlas} reports steering with dictionaries trained on three scBaseCount scales. The 244k scale covers 163 experiments, the 1M scale covers 708 and the full scale covers 14{,}771. No atlas dictionary exceeds its in-distribution counterpart by more than noise, and all remain below \dom. More data and wider SAEs improve reconstruction of T-cell activations. The unexplained variance of the 16{,}384-latent SAE falls to 0.06, below the 0.09 of the in-distribution SAE. This SAE nevertheless steers worst. The three scales are separate draws that differ in composition and in the number of tokens kept per cell, and PCA, ICA and the wide SAEs are one or two fits each.
+
+\begin{table}[!htb]
+\caption{Composite score on scGPT for dictionaries trained on the T-cell data and on three scBaseCount scales. Each cell lists the in-distribution, 244k, 1M and full-atlas values in that order, and a dash marks a configuration that we did not run. SAE-2048 rows are means over five seeds, and SAE-16384 uses $k=64$ and one seed. The \dom{} reference scores 0.61 at layer 7 and 0.68 at layer 9.}
+\label{app:tab:atlas}
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Method & L7 & L9 \\
+\midrule
+PCA top-10 & 0.64 / 0.42 / 0.38 / 0.51 & 0.65 / 0.37 / 0.42 / 0.49 \\
+ICA top-10 & 0.64 / 0.41 / 0.43 / 0.38 & 0.63 / 0.42 / 0.16 / 0.21 \\
+SAE-2048 top-10 & 0.39 / 0.38 / 0.34 / 0.34 & 0.43 / 0.37 / 0.38 / 0.34 \\
+SAE-8192 top-10 & -- / 0.36 / 0.43 / 0.36 & -- / 0.28 / 0.29 / 0.39 \\
+SAE-16384 top-10 & -- / -- / 0.20 / 0.17 & -- / -- / 0.13 / 0.24 \\
+PCA top-1 & 0.45 / 0.25 / 0.02 / 0.21 & 0.14 / 0.08 / 0.21 / 0.25 \\
+ICA top-1 & 0.26 / 0.25 / 0.26 / 0.00 & 0.50 / 0.00 / 0.21 / 0.00 \\
+SAE-2048 top-1 & 0.11 / 0.14 / 0.15 / 0.07 & 0.26 / 0.10 / 0.19 / 0.06 \\
+SAE-8192 top-1 & -- / 0.20 / 0.23 / 0.03 & -- / 0.17 / 0.08 / 0.21 \\
+SAE-16384 top-1 & -- / -- / 0.17 / 0.00 & -- / -- / 0.02 / 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Independent validation}
+\label{app:validation}
+
+Figure~\ref{app:fig:transfer_replication} extends the transfer and replication results of Section~\ref{sec:validation} to all four models. Directions transfer zero-shot when the stimulation time of the target matches the five-day source. For shorter stimulations the source strength overshoots, and re-tuning the strength on the target restores part of the effect. In the 106-donor rerun, \dom{} and PCA top-10 lead on scGPT, TranscriptFormer and UCE, and SAE clamping remains the best intervention on Geneformer.
+
+Table~\ref{app:tab:crispr_models} gives the CRISPR comparison for each screen. Single random directions reach correlations between $-0.5$ and $0.6$ in this test, so its nominal p-values are uncalibrated and we report none.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/app_transfer_replication.pdf}
+\caption{Transfer and replication. \textbf{A--D}~We fix directions and strengths on the four-donor data and apply them to independent data at one layer per model. Sz denotes the Szabo dataset and So the Soskic dataset, followed by the stimulation time. Filled bars show zero-shot effectiveness and open outlines show effectiveness after re-tuning the strength on the target data. For Geneformer the second series is SAE clamp-10. \textbf{E--H}~Composite when we rerun the pipeline from scratch on 106 donors, at the two layers named in each title (open bars for the first layer, filled bars for the second). Error bars show 95\% donor-bootstrap intervals. The SAE clamp-10 row is a point estimate.}
+\label{app:fig:transfer_replication}
+\end{figure}
+
+\begin{table}[!htb]
+\caption{CRISPR check on all four models. Each cell lists the Spearman correlation with the IL-2, IFN-$\gamma$ and TNF-$\alpha$ screens in that order. We interpret the sign pattern only.}
+\label{app:tab:crispr_models}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Direction & scGPT L9 & TranscriptFormer L7 & UCE L22 & Geneformer L5 \\
+\midrule
+Measured signature & 0.36 / 0.48 / 0.40 & 0.37 / 0.49 / 0.40 & 0.36 / 0.49 / 0.39 & 0.36 / 0.48 / 0.39 \\
+Diff-of-means & 0.30 / 0.33 / 0.29 & 0.41 / 0.46 / 0.41 & 0.38 / 0.57 / 0.49 & $-$0.40 / $-$0.36 / $-$0.38 \\
+SAE top-10 & 0.27 / 0.36 / 0.27 & 0.31 / 0.35 / 0.29 & 0.29 / 0.54 / 0.42 & $\approx$ 0 \\
+Logistic probe & $-$0.59 / $-$0.53 / $-$0.62 & 0.14 / 0.19 / 0.12 & 0.19 / 0.41 / 0.35 & not reported \\
+Random & $-$0.13 / $-$0.11 / $-$0.09 & $-$0.06 / $-$0.00 / $-$0.04 & 0.08 / 0.04 / 0.08 & $\approx$ 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Annotation analyses}
+\label{app:annotation}
+
+We annotated features in four ways. We tested the top genes of each feature for gene-set enrichment against Hallmark and curated sets \citep{liberzon2015hallmark}. We tested them for enrichment of ChIP-seq target sets of 19 transcription factors \citep{zou2024chipatlas}. We correlated feature activity with transcription-factor motif accessibility \citep{schep2017chromvar,rauluseviciute2024jaspar} and regulon accessibility \citep{mullerdott2023collectri} in a T-cell activation multiome \citep{katko2025}. We repeated the accessibility analysis within cell type in the 10x PBMC multiome.
+
+The annotations produce plausible labels. The strongest chromatin link of most top activation features is an AP-1 motif, and their top genes are enriched for MYC, RELA and STAT5B targets. Figure~\ref{app:fig:annotation} shows that these labels carry little evidential weight. Random directions obtain significant links as often as learned features and with similar effect sizes, on all four models. A randomly initialised network yields SAE features that pass the enrichment test at 47\% to 68\%, against 88\% to 94\% for the pretrained network.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/app_annotation.pdf}
+\caption{Annotation analyses do not separate learned features from random directions. \textbf{A}~Fraction of features with at least one significant ChIP-seq target-set link. Bars show the mean over layers and whiskers the range. \textbf{B}~Fraction of features with at least one significant motif-accessibility link in the T-cell multiome. \textbf{C}~Median over features of the largest absolute correlation with any motif in the T-cell multiome. \textbf{D, E}~The same two quantities in the 10x PBMC multiome, computed within cell type. \textbf{F}~Fraction of SAE features that pass the gene-set enrichment test in the pretrained network and in a randomly initialised network of the same architecture.}
+\label{app:fig:annotation}
+\end{figure}
+
+\section{Limitations and broader impact}
+\label{app:limitations}
+
+\paragraph{Further limitations.} All resting cells of the primary dataset come from one 10x batch, so part of the contrast may reflect batch. Some random directions reach an AUROC of 0.95 on this contrast, which means that AUROC saturates and noise breaks ties among the top features. The program-linked feature test selects each feature with the gene set that later scores it. We ran scGPT at more layers and atlas scales than the other models, and we ran the non-TopK SAE architectures at one width. TranscriptFormer's count head operates on a mean-pooled state that it never saw in training, and Geneformer's readout tracks differences between cells better than expression within a cell. Our motif-accessibility scores come from our own implementation, which we did not validate against the reference software.
+
+\paragraph{Broader impact.} This study evaluates interpretability methods on public, de-identified data. Its main risk is that readers treat steering inside a model as evidence about biology. Steering changes a model's predictions and not cells, and biological conclusions require experiments.
+
+\paragraph{Use of LLMs.} We used an LLM-based coding assistant to implement and run parts of the analysis pipeline and to help draft this manuscript. We reviewed the code, the results and the text and take responsibility for their content.
