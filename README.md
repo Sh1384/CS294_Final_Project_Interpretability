@@ -2,85 +2,99 @@
 
 CS294 final project by Shervin Goudarzi, Arshia Nayebnazar, Rishi Athavale and Parshawn Gerafian (UC Berkeley).
 
-We ask whether features that look interpretable in a single-cell foundation model also give effective and
-selective control over it. We steer resting CD4 T cells toward the activated state in four frozen models
-(scGPT, Geneformer, TranscriptFormer, UCE) with directions from PCA, ICA, sparse autoencoders (SAEs), a
-logistic probe and a difference-of-means baseline, and we score every intervention on held-out donors.
+We compare interventions that steer resting CD4 T cells toward activation in four frozen models. Difference of means is a strong additive baseline. In Geneformer, clamping ten SAE features performs best. A feature's ability to identify activated cells alone does not tell us how effectively it steers the model.
 
-## Main findings
+See the [paper and appendix](paper/main.pdf), [LaTeX source](paper/main.tex) and [extended project report](REPORT.md). The report includes exploratory experiments outside the paper. Run the commands below from the repository root.
 
-- A difference-of-means direction is the best or close to the best method wherever additive steering works.
-  Single SAE features are the weakest learned handles. A rerun on 106 donors reproduces this ordering.
-- A feature's association with the cell state predicts its steering effect only moderately. Gene-set
-  enrichment, ChIP-seq and multiome annotations do not predict it, and random directions pass the same
-  annotation tests.
-- The best directions pass independent checks: they raise co-regulated programs, transfer to unseen donors
-  without re-tuning and agree in sign with CRISPR activation data.
-- In Geneformer no additive direction works, and clamping a small set of SAE features is the only
-  intervention that steers T-cell activation.
-- Dictionaries trained on a 92-million-cell atlas reconstruct better but do not steer better.
-
-## Where to read
-
-| What | Where |
-|---|---|
-| Paper (NeurIPS format, Overleaf-ready) | [`paper/`](paper), or upload [`paper/neurips_paper.zip`](paper/neurips_paper.zip) to Overleaf |
-| Full project report with every analysis | [`REPORT.md`](REPORT.md) |
-| Literature review | [`docs/literature.md`](docs/literature.md) |
-| Topic write-ups (multiome, ChIP-seq, atlas, UCE decoder, per-model extras) | [`docs/`](docs) |
-| Original proposal | `CS294 - Project Proposals.pdf` |
-
-## Repository layout
-
-```
-src/scsteer/          model wrappers with steering hooks (scGPT, Geneformer, TranscriptFormer, UCE),
-                      dictionaries (PCA, ICA, SAEs), SAE variants, metrics, data loaders
-scripts/01..19_*.py   pipeline stages: extract activations, fit dictionaries, select and annotate features,
-                      steer, evaluate, aggregate, multiome, atlas, bootstrap, external validation, tables
-scripts/data/         dataset download and preparation
-scripts/slurm/        gpu.sbatch and cpu.sbatch wrappers and job chains
-scripts/run_pipeline.sh   chains stages 2 to 5 with Slurm job dependencies
-tests/                model-wrapper and SAE tests
-paper/                main.tex, appendix.tex, checklist.tex, references.bib, figures/, scripts/
-docs/                 literature review and analysis write-ups
-```
-
-## What is not in the repository
-
-`data/`, `models/`, `logs/` and `results/` are gitignored because of their size (about 350 GB in total).
-This means the tables that `REPORT.md` and the figure scripts read from `results/report/` are not tracked.
-To regenerate them, prepare the data with `scripts/data/`, download the public model checkpoints and run the
-pipeline below. All datasets and checkpoints are public, and the paper's appendix lists their sources.
-
-## Running the pipeline
-
-The code expects Python with PyTorch, scanpy and scikit-learn, and a Slurm cluster with GPUs.
+## Verify Table 1 without GPUs
 
 ```bash
-export PYTHONPATH=$PWD/src
-
-# 1. extract activations (GPU)
-sbatch --job-name=ex_tcell scripts/slurm/gpu.sbatch scripts/01_extract.py \
-    --dataset tcell --tok_per_cell 96 --n_val 8000 --n_test 8000
-
-# 2-5. fit dictionaries, select features, steer, evaluate (run name, dataset, layers, level, tiers)
-scripts/run_pipeline.sh tcell_scgpt tcell "1 3 5 7 9 11" token "1" \
-    "--indep szabo2019_blood_CD4_act_vs_rest.csv"
-
-# tables and report figures -> results/report/
-python scripts/08_report.py
-
-# paper figures and the layer-selected main table
-python paper/scripts/make_main_figures.py
-python paper/scripts/make_appendix_figures.py
-python paper/scripts/layer_selected_table.py
+python -m pip install pandas numpy
+python paper/scripts/check_table1.py
 ```
 
-Tiers select the set of interventions: 1 for headline directions, 2 for individual features, 3 for SAE
-clamping and 4 for the projection clamp. `REPORT.md` section 3 describes the methods and metrics.
+The [archived sweep](paper/data/alpha_sweep_all_layers.csv) contains 17,640 rows of evaluation scores. The check selects the layer and strength on one donor split, scores the other, swaps the splits and averages. It compares all 60 entries with the manuscript. The median uses the four displayed original scores, excluding the replication. This checks aggregation from saved scores. Repeating model inference requires the files below.
 
-## Building the paper
+## Public data
 
-Upload `paper/neurips_paper.zip` to Overleaf and compile `main.tex` with pdfLaTeX and BibTeX, or run
-`pdflatex main && bibtex main && pdflatex main && pdflatex main` inside `paper/`. The style option is
-`[preprint]` so that author names show.
+The raw data, model weights, intermediate results and logs are excluded from Git. [download.py](scripts/data/download.py) uses only the Python standard library. Run it without arguments to print exact URLs and destinations. Choose groups explicitly. Existing files are reused. The primary ZIP alone is about 8 GB and extraction needs additional space.
+
+```bash
+python scripts/data/download.py --list
+python scripts/data/download.py --check cano msigdb
+python scripts/data/download.py cano msigdb
+```
+
+The check reads just the start of each remote file. Downloads go under `data/raw/` except the motif references. After installing dependencies and exporting `PYTHONPATH` as below, run each preparation script with Python from the repository root.
+
+| Group | Public source and use | Script under `scripts/data/` |
+|---|---|---|
+| `cano` | [Cano-Gamez, BioStudies S-BSST2978](https://www.ebi.ac.uk/biostudies/studies/S-BSST2978), primary CD4 study | `prep_cano_gamez.py` |
+| `soskic` | [Soskic, Trynka Lab](https://trynkalab.sanger.ac.uk/), phase 2 matrix and metadata for replication | `prep_soskic.py` |
+| `szabo` | [GSE126030](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE126030), transfer using the [CELLxGENE copy](https://cellxgene.cziscience.com/collections/24d42e5e-ce6d-45ff-a66b-a3b3b715deaf) | `prep_szabo.py` |
+| `kang` | [GSE96583](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE96583), interferon response via [Figshare](https://ndownloader.figshare.com/files/34464122) | `prep_kang.py` |
+| `katko` | [GSE282266](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE282266), paired RNA and ATAC counts plus [GENCODE v44](https://www.gencodegenes.org/human/release_44.html) | `prep_katko_multiome.py` |
+| `msigdb` | [MSigDB 2024.1.Hs](https://data.broadinstitute.org/gsea-msigdb/msigdb/release/2024.1.Hs/), gene sets | `build_genesets.py` also downloads CollecTRI via decoupler unless skipped |
+| `chip` | [ChIP-Atlas](https://chip-atlas.dbcls.jp/data/hg38/target/), 19 promoter binding tables and experiment metadata | Run `scripts/13_chipseq_build.py` after Cano-Gamez and the full gene-set build |
+| `motifs` | [UCSC hg38](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/) and [JASPAR 2024](https://jaspar.elixir.no/downloads/) | Used by `scripts/07_multiome_motifs.py` under `results/multiome/ref/` |
+| `atlas` | [Arc scBaseCount](https://storage.googleapis.com/arc-institute-virtual-cell-atlas/scbasecount/2025-02-25/metadata/GeneFull_Ex50pAS/Homo_sapiens/sample_metadata.parquet), 2025-02-25 human sample metadata only | `scbasecount_select_full.py` then [stream the selected experiments](docs/scbasecount_atlas.md) separately |
+
+For the marker check, [model_verify.py](scripts/slurm/model_verify.py) uses Scanpy's `pbmc3k()` and `pbmc3k_processed()` loaders for the 10x Genomics PBMC 3k data. Download groups cover the manuscript. Additional exploratory analyses in REPORT.md can require other inputs.
+
+## Rerun a scGPT experiment
+
+Use a CUDA machine with a compatible PyTorch build. The original GPU jobs used H100s. The following is a starting environment, not a version lock.
+
+```bash
+export PYTHONPATH="$PWD/src"
+python -m pip install torch numpy pandas scipy scikit-learn statsmodels anndata h5py pyarrow matplotlib seaborn scanpy decoupler transformers safetensors pytest
+python scripts/data/download.py cano msigdb
+python scripts/data/build_genesets.py --skip-collectri
+python scripts/data/prep_cano_gamez.py
+```
+
+Download the checkpoints separately from their publishers. The [wrappers](src/scsteer/models) look under `models/` by default. Only scGPT is needed for the example.
+
+| Model | Local files |
+|---|---|
+| [scGPT](https://github.com/bowang-lab/scGPT) | Whole-human checkpoint in `models/scgpt_human/` with `args.json`, `vocab.json` and `best_model.pt` |
+| [Geneformer](https://huggingface.co/ctheodoris/Geneformer) | 18-layer checkpoint in `models/geneformer/` with config, model.safetensors and the gc104M token, gene median and gene name ID dictionaries |
+| [TranscriptFormer](https://github.com/czi-ai/TranscriptFormer) | `models/transcriptformer/tf_sapiens/` and symbol mapping. Follow [setup_transcriptformer.py](scripts/setup_transcriptformer.py) for the human validation file, Geneformer dictionary and HGNC inputs before running it |
+| [UCE](https://github.com/snap-stanford/UCE) | `models/uce/assets/` with `33l_8ep_1024t_1280.torch`, species_offsets.pkl, species_chrom.csv and human ESM2 protein embeddings under protein_embeddings/ |
+
+```bash
+python -m pytest tests -q -rs
+python scripts/01_extract.py --dataset tcell --tok_per_cell 96 --n_val 8000 --n_test 8000
+python scripts/02_fit_dicts.py --run tcell_scgpt --layer 9 --level token
+python scripts/03_select_annotate.py --run tcell_scgpt --dataset tcell --layer 9
+python scripts/04_steer.py --run tcell_scgpt --dataset tcell --layer 9 --tier 1
+python scripts/05_evaluate.py --run tcell_scgpt --dataset tcell --layer 9 --tier 1
+```
+
+Model tests can skip when checkpoints are absent. The example evaluates additive directions for one layer. Tier 2 evaluates individual features, tier 3 includes SAE clamps and tier 4 clamps linear projections.
+
+For all six scGPT layers on Slurm, wait for extraction to finish, then replace stages 2–5 above with the following chain. Set cluster-specific resources and partitions in the CPU and GPU wrappers if needed. They use the active Python or `SCSTEER_PYTHON`. Other scripts under `scripts/slurm/` contain the original cluster paths and require adaptation.
+
+```bash
+bash scripts/run_pipeline.sh tcell_scgpt tcell "1 3 5 7 9 11" token "1 2 3 4"
+# After all evaluation jobs finish
+python scripts/06_aggregate.py --run tcell_scgpt
+```
+
+## Rebuilding the tables and figures
+
+The example alone cannot regenerate all figures. [layer_selected_table.py](paper/scripts/layer_selected_table.py) lists the five runs, layer grids and evaluation filenames for Table 1. Run tiers 1 and 3 for every listed layer, including the Soskic replication. TranscriptFormer uses the `_native` tag. Check for missing files before aggregation because the loader skips absent files.
+
+The figure scripts read derived tables under `results/report/`, evaluation Parquets and additional data outside Git. Figure 1 uses the scGPT layer sweep. Figure 2 also requires tier 2 features, [ChIP-seq](docs/chipseq_annotation.md) and [multiome](docs/multiome_annotation.md) summaries across models. Figure 3 needs the Geneformer additive and clamp evaluations. The appendix requires the other models' clamps, [transfer and replication](docs/soskic_external_validation.md) and bootstrap outputs. See [REPORT.md](REPORT.md) for the individual analyses. After generating those inputs, run
+
+```bash
+mkdir -p results/report
+python scripts/08_report.py
+python paper/scripts/layer_selected_table.py
+python paper/scripts/make_main_figures.py 1 2 3
+python paper/scripts/make_appendix_figures.py sae_interventions transfer_replication
+```
+
+## Build the manuscript
+
+The five figure PDFs are included. Run `latexmk -pdf main.tex` inside `paper/` or upload [neurips_paper.zip](paper/neurips_paper.zip) to Overleaf and compile with pdfLaTeX and BibTeX.

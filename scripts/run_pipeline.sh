@@ -3,9 +3,11 @@
 # usage: scripts/run_pipeline.sh RUN DATASET "LAYERS" LEVEL "TIERS" [extra 05 args, e.g. --indep file.csv] [AFTER_JOBID]
 # optional env (all default to empty = unchanged behaviour): MODEL (passed to 04 as --model), STEER_ARGS (extra 04 args,
 # e.g. "--max_len 2048 --bs 64"), JOB_PREFIX (prepended to job names), SBATCH_EXTRA (extra sbatch options, e.g. --mem=160G)
+set -e
 MX=""; [ -n "$MODEL" ] && MX="--model $MODEL"; PFX=${JOB_PREFIX:-}; SBX=${SBATCH_EXTRA:-}
 RUN=$1; DS=$2; LAYERS=$3; LEVEL=${4:-token}; TIERS=${5:-1}; EVX=${6:-}; AFTER=${7:-}
-cd /home/sgoudarzi/CS294_Final_Project_Interpretability
+cd "$(dirname "$0")/.."
+mkdir -p logs
 DEP=""; [ -n "$AFTER" ] && DEP="--dependency=afterok:$AFTER"
 for L in $LAYERS; do
   T=${RUN}_L${L}_${LEVEL}

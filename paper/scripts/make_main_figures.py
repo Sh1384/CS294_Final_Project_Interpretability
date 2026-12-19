@@ -17,7 +17,7 @@ from figstyle import *  # noqa: F401,F403
 
 R = "results/report"
 OUT = "paper/figures"
-WHICH = set(sys.argv[1:]) or {"1", "2", "3", "4", "5"}
+WHICH = set(sys.argv[1:]) or {"1", "2", "3"}
 
 
 def label(n):
@@ -84,7 +84,7 @@ if "1" in WHICH:
     arrow(ax, (0.4075, 0.35), (0.4075, yb - 0.01), color="#d99400")
     arrow(ax, (0.7425, yb - 0.01), (0.7425, 0.4), ls="--")
     arrow(ax, (0.9175, yb - 0.01), (0.9175, 0.4), ls="--")
-    ax.text(0.7425, 0.36, "E: reaches real\nactivated cells\nS: cell type kept", ha="center", va="top", fontsize=5.3, linespacing=1.3)
+    ax.text(0.7425, 0.36, "E: reaches real\nstimulated cells\nS: cell type kept", ha="center", va="top", fontsize=5.3, linespacing=1.3)
     ax.text(0.9175, 0.36, "V: decoded change\nmatches measured\nlogFC", ha="center", va="top", fontsize=5.3, linespacing=1.3)
 
     # ---- B composite by layer
@@ -241,11 +241,9 @@ if "2" in WHICH:
     print("fig2 done")
 
 # ============================================================================================ Figure 3
-if "3" in WHICH:
-    fig = plt.figure(figsize=(TEXTWIDTH, 3.9))
-    gs = fig.add_gridspec(2, 3, height_ratios=[0.9, 1.0], hspace=1.0, wspace=0.62, left=0.2, right=0.99, top=0.93, bottom=0.2)
-    # ---- A program heat map
-    ax = fig.add_subplot(gs[0, :])
+if "program-response" in WHICH:
+    # Appendix heatmap for the five-day stimulation response
+    fig, ax = plt.subplots(figsize=(TEXTWIDTH, 1.2))
     L = 9
     tf = two_fold(f"results/eval/tcell_scgpt/L{L}_token_tier1_all.parquet")
     pj = json.load(open(f"results/eval/tcell_scgpt/L{L}_token_tier1_programs.json"))
@@ -274,189 +272,41 @@ if "3" in WHICH:
     cb = fig.colorbar(im, ax=ax, pad=0.012, fraction=0.025, aspect=12)
     cb.set_label("gene-set z", fontsize=6)
     cb.ax.tick_params(labelsize=5.5)
-    panel(ax, "A", dx=-0.225, dy=1.0)
+    save(fig, f"{OUT}/app_program_response.pdf")
 
-    # ---- B transfer to unseen donors (Soskic), zero-shot
-    ax = fig.add_subplot(gs[1, 0])
-    panel(ax, "B", dx=-0.28, dy=1.06)
-    tps = ["16h", "40h", "5d"]
-    series = []
-    sc = {}
-    for tp in tps:
-        z = pd.read_parquet(f"results/eval/tcell_soskic_scgpt/L9_token_{tp}_tier1_selected.parquet")
-        z["method"] = z["name"].map(label)
-        sc[tp] = z.groupby("method")["E"].mean()
-    series.append(("scGPT", "diff-of-means", [sc[t]["diffmeans"] for t in tps], "-"))
-    series.append(("scGPT", "SAE top-10", [sc[t]["sae:combo10"] for t in tps], ":"))
-    ex = pd.read_csv(f"{R}/all_models_extra_transfer.csv")
-    ex = ex[ex["dataset"] == "tcell_soskic"]
-    for mdl, key, mth, nm in (("TranscriptFormer", "transcriptformer", "diffmeans", "diff-of-means"), ("UCE", "uce", "diffmeans", "diff-of-means"),
-                              ("Geneformer", "geneformer", "sae:clamp10", "SAE clamp-10"), ("Geneformer", "geneformer", "diffmeans", "diff-of-means")):
-        q = ex[(ex["model"] == key) & (ex["method"] == mth)].set_index("subset")["E_zero"]
-        series.append((mdl, nm, [q[t] for t in tps], "-" if (mth != "diffmeans" or mdl != "Geneformer") else "--"))
-    rnd = np.mean([[sc[t]["random"] for t in tps]], 0)
-    for mdl, nm, ys, ls in series:
-        ax.plot(range(3), ys, color=MODEL_COL[mdl], marker=MODEL_MK[mdl], ls=ls, ms=3, mfc="white" if ls != "-" else MODEL_COL[mdl])
-    ax.plot(range(3), rnd, color=COL["random"], ls="--", lw=1)
-    ax.set_xticks(range(3))
-    ax.set_xticklabels(["16 h", "40 h", "5 d"])
-    ax.set_xlabel("Stimulation time of target cells\n(106 unseen donors)")
-    ax.set_ylabel("Zero-shot effectiveness E")
-    ax.set_ylim(-0.03, 1.0)
-    ax.set_xlim(-0.2, 2.2)
-    h = [Line2D([], [], color=MODEL_COL[m], marker=MODEL_MK[m], ms=3, label=m) for m in MODEL_COL] + \
-        [Line2D([], [], color=MUTED, ls=":", marker="o", mfc="white", ms=3, label="SAE top-10 (scGPT)"),
-         Line2D([], [], color=MODEL_COL["Geneformer"], ls="--", marker="s", mfc="white", ms=3, label="GF diff-of-means"),
-         Line2D([], [], color=COL["random"], ls="--", label="random")]
-    ax.legend(handles=h, loc="upper center", bbox_to_anchor=(0.3, -0.42), ncol=2, fontsize=4.9, labelspacing=0.25, columnspacing=0.8, handlelength=2.2)
+if "3" in WHICH:
+    # Geneformer: use the native three-metric scores for all interventions.
+    layers = [5, 8, 11, 14]
+    def scores(tier):
+        suffix = "tier1" if tier == 1 else f"tier{tier}_3way"
+        df = pd.read_csv(f"{R}/tcell_geneformer_{suffix}_by_layer.csv")
+        return df.rename(columns={"m": "method"}).pivot(index="layer", columns="method", values="composite").loc[layers]
 
-    # ---- C CRISPR sign pattern
-    ax = fig.add_subplot(gs[1, 1])
-    panel(ax, "C", dx=-0.62, dy=1.06)
-    runs = [("scGPT\n(4 donors)", "tcell_scgpt_L9"), ("scGPT\n(106 donors)", "soskic5d_scgpt_L9"), ("Transcript-\nFormer", "tcell_transcriptformer_native_L7"),
-            ("UCE", "tcell_uce_L22"), ("Geneformer", "tcell_geneformer_L5")]
-    dirs = [("MEASURED (test donor)", "measured", "D"), ("diffmeans", "diffmeans", "o"), ("sae:combo10", "sae", "s"), ("probe", "probe", "v"),
-            ("random", "random", "x")]
-    for i, (nm, stem) in enumerate(runs):
-        p = pd.read_csv(f"{R}/{stem}_schmidt_perturbseq.csv").set_index("method")
-        for key, ck, mk in dirs:
-            if key not in p.index:
-                continue
-            v = p.loc[key, ["rho_il2_crispra", "rho_ifng_crispra", "rho_tnfa_crispra"]].astype(float).mean()
-            y = len(runs) - 1 - i
-            if mk == "x":
-                ax.scatter(v, y, marker="x", s=14, color=COL[ck], lw=1.0, zorder=3)
-            else:
-                ax.scatter(v, y, marker=mk, s=16, facecolor=COL[ck], edgecolor="white", lw=0.4, zorder=3)
-    ax.axvline(0, color=MUTED, lw=0.6)
-    ax.set_yticks(range(len(runs)))
-    ax.set_yticklabels([r[0] for r in runs][::-1], fontsize=5.6)
-    ax.set_xlim(-0.75, 0.75)
-    ax.set_xlabel("Similarity to CRISPRa of positive\nvs negative regulators (Spearman)")
-    h = [Line2D([], [], marker=mk, ls="", mfc=COL[ck], mec=COL[ck] if mk == "x" else "white", ms=3.8, label=lb)
-         for (_, ck, mk), lb in zip(dirs, ["measured", "diff-of-means", "SAE top-10", "probe", "random"])]
-    ax.legend(handles=h, loc="upper center", bbox_to_anchor=(0.4, -0.42), ncol=3, fontsize=5.0, handletextpad=0.1, columnspacing=0.6)
-
-    # ---- D replication with 106 donors
-    ax = fig.add_subplot(gs[1, 2])
-    panel(ax, "D", dx=-0.62, dy=1.06)
-    order = ["diffmeans", "pca:combo10", "pca:top1", "sae:combo10", "ica:combo10", "sae:top1", "ica:top1", "probe", "random"]
-    a = pd.read_csv(f"{R}/tcell_scgpt_tier1_by_layer.csv").query("layer == 9").set_index("method")
-    b = pd.read_csv(f"{R}/soskic5d_scgpt_tier1_bootstrap_bydonor.csv").query("layer == 9").set_index("method")
-    y = np.arange(len(order))[::-1]
-    for yi, m in zip(y, order):
-        c_ = COL[fam(m)]
-        ax.plot([a.loc[m, "composite"], b.loc[m, "composite"]], [yi, yi], color=c_, lw=0.8, alpha=0.6)
-        ax.scatter(a.loc[m, "composite"], yi, s=16, facecolor="white", edgecolor=c_, lw=0.9, zorder=3)
-        ax.errorbar(b.loc[m, "composite"], yi, xerr=[[b.loc[m, "composite"] - b.loc[m, "composite_lo"]], [b.loc[m, "composite_hi"] - b.loc[m, "composite"]]],
-                    fmt="o", ms=3.6, color=c_, ecolor=INK, elinewidth=0.6, capsize=1.3, zorder=4)
-    ax.set_yticks(y)
-    ax.set_yticklabels([NICE[m] for m in order], fontsize=5.8)
-    ax.set_xlim(0, 0.8)
-    ax.set_xlabel("Composite score (layer 9)")
-    h = [Line2D([], [], marker="o", ls="", mfc="white", mec=INK, ms=3.6, label="4 donors"),
-         Line2D([], [], marker="o", ls="", mfc=INK, mec=INK, ms=3.6, label="106 donors")]
-    ax.legend(handles=h, loc="upper center", bbox_to_anchor=(0.4, -0.42), ncol=2, fontsize=5.2, handletextpad=0.1, columnspacing=0.8)
-    save(fig, f"{OUT}/fig3_validation.pdf")
+    additive, sae, linear = map(scores, (1, 3, 4))
+    fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 1.85), sharey=True)
+    fig.subplots_adjust(left=0.085, right=0.99, top=0.84, bottom=0.36, wspace=0.14)
+    for ax, letter, title in zip(axes, "AB", ["Addition versus SAE clamping", "Clamping different representations"]):
+        panel(ax, letter, dx=-0.025, dy=1.04)
+        ax.set_title(title, pad=5)
+        ax.plot(layers, sae["sae:clamp10"], "-s", color=COL["sae"], label="SAE clamp-10")
+        ax.set_xticks(layers)
+        ax.set_xlabel("Steered layer")
+        ax.set_ylim(-0.025, 0.6)
+        ax.set_yticks([0, 0.2, 0.4, 0.6])
+        ax.grid(axis="x", visible=False)
+    a, b = axes
+    a.set_ylabel("Composite score")
+    a.plot(layers, additive["sae:combo10"], ":D", color="#855800", label="SAE top-10")
+    a.plot(layers, additive["diffmeans"], "-o", color=COL["diffmeans"], label="Diff-of-means")
+    a.plot(layers, additive["pca:combo10"], "--^", color=COL["pca"], mfc="white", label="PCA top-10")
+    b.plot(layers, linear["diffmeans:pclamp"], "--o", color=COL["diffmeans"], mfc="white", label="Diff-of-means")
+    b.plot(layers, linear["pca:pclamp10"], "--^", color=COL["pca"], mfc="white", label="PCA top-10")
+    for ax in axes:
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.36), ncol=2, fontsize=5.8)
+    save(fig, f"{OUT}/fig3_sae.pdf")
     print("fig3 done")
 
-# ============================================================================================ Figure 4
-if "4" in WHICH:
-    fig = plt.figure(figsize=(TEXTWIDTH, 3.55))
-    gs = fig.add_gridspec(2, 12, hspace=0.75, wspace=2.4, left=0.075, right=0.995, top=0.94, bottom=0.14)
-    # ---- A key interventions per model (three-metric composite; four-donor data)
-    ax = fig.add_subplot(gs[0, 0:7])
-    panel(ax, "A", dx=-0.09)
-    # layer and strength selected per method on one held-out donor, scored on the other (paper/scripts/layer_selected_table.py)
-    ls_ = pd.read_csv(f"{R}/layer_selected_composite.csv")
-    spec = ["scGPT", "TranscriptFormer", "UCE", "Geneformer"]
-    bars = ["diffmeans", "pca:combo10", "sae:combo10", "sae:clamp10", "sae:top1", "random"]
-    hat = {"sae:clamp10": "////", "sae:top1": "...."}
-    w = 0.13
-    for i, mdl in enumerate(spec):
-        q = ls_[ls_["model"] == mdl].set_index("method")["composite"]
-        for j, b_ in enumerate(bars):
-            ax.bar(i + (j - 2.5) * w, q[b_], width=w * 0.9, color=COL[fam(b_)], hatch=hat.get(b_), edgecolor="white", lw=0)
-    ax.set_xticks(range(4))
-    ax.set_xticklabels(spec, fontsize=5.8)
-    ax.tick_params(axis="x", length=0)
-    ax.set_ylabel("Composite score (E, S, V)")
-    ax.set_ylim(0, 1.0)
-    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8])
-    ax.grid(axis="x", visible=False)
-    h = [Patch(fc=COL["diffmeans"], label="Diff-of-means"), Patch(fc=COL["pca"], label="PCA top-10"), Patch(fc=COL["sae"], label="SAE top-10"),
-         Patch(fc=COL["sae"], hatch="////", ec="white", label="SAE clamp-10"), Patch(fc=COL["sae"], hatch="....", ec="white", label="SAE top-1"),
-         Patch(fc=COL["random"], label="Random")]
-    ax.legend(handles=h, ncol=3, loc="upper left", fontsize=5.4, handlelength=1.3, columnspacing=0.9, borderaxespad=0.1)
-
-    # ---- B Geneformer by layer
-    ax = fig.add_subplot(gs[0, 7:12])
-    panel(ax, "B", dx=-0.17)
-    t1 = pd.read_csv(f"{R}/tcell_geneformer_tier1_by_layer.csv")
-    t3 = pd.read_csv(f"{R}/tcell_geneformer_tier3_3way_by_layer.csv").rename(columns={"m": "method"})
-    t4 = pd.read_csv(f"{R}/tier4_projection_clamp_all_models.csv") if False else None
-    for src, mth, ls, mk, lb in ((t3, "sae:clamp10", "-", "s", "SAE clamp-10"), (t3, "sae:clamp50", "-", "D", "SAE clamp-50"),
-                                 (t1, "sae:combo10", ":", "^", "SAE top-10 (additive)"), (t1, "diffmeans", "-", "o", "Diff-of-means"),
-                                 (t1, "pca:combo10", "-", "s", "PCA top-10"), (t1, "random", "--", None, "Random")):
-        s = src[src["method"] == mth].sort_values("layer")
-        ax.plot(range(len(s)), s["composite"], color=COL[fam(mth)], ls=ls, marker=mk, ms=3, label=lb,
-                mfc="white" if mth == "sae:clamp50" or ls == ":" else COL[fam(mth)])
-    ax.set_xticks(range(4))
-    ax.set_xticklabels([5, 8, 11, 14])
-    ax.set_xlabel("Steered layer (Geneformer)")
-    ax.set_ylabel("Composite score (E, S, V)")
-    ax.set_ylim(0, 0.95)
-    ax.set_yticks([0, 0.2, 0.4, 0.6])
-    ax.legend(loc="upper center", ncol=2, fontsize=5.0, labelspacing=0.25, columnspacing=0.8, borderaxespad=0.1)
-
-    # ---- C SAE architectures
-    ax = fig.add_subplot(gs[1, 0:6])
-    panel(ax, "C", dx=-0.105)
-    sa = pd.read_csv(f"{R}/sae_architectures_all_models.csv")
-    archs = ["TopK", "BatchTopK", "L1", "JumpReLU", "Gated"]
-    amk = dict(zip(archs, ["o", "s", "^", "D", "v"]))
-    lay = {"scGPT": 9, "TranscriptFormer": 7, "UCE": 22, "Geneformer": 5}
-    for i, (mdl, L) in enumerate(lay.items()):
-        q = sa[(sa["model"] == mdl) & (sa["layer"] == L)]
-        for j, a_ in enumerate(archs):
-            v = q[(q["architecture"] == a_) & q["intervention"].isin(["clamp-10", "clamp-50", "top-10 (additive)"])]["composite"].max()
-            ax.scatter(i + (j - 2) * 0.13, v, marker=amk[a_], s=17, facecolor=COL["sae"], edgecolor=INK, lw=0.4, zorder=3)
-        dmv = q[(q["architecture"] == "reference") & (q["intervention"] == "diff-of-means")]["composite"].mean()
-        ax.hlines(dmv, i - 0.38, i + 0.38, color=COL["diffmeans"], lw=1.4, zorder=2)
-    ax.set_xticks(range(4))
-    ax.set_xticklabels([f"{m}\n(layer {v})" for m, v in lay.items()], fontsize=5.8)
-    ax.tick_params(axis="x", length=0)
-    ax.set_ylabel("Best SAE intervention\n(composite)")
-    ax.set_ylim(0, 1.0)
-    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8])
-    ax.grid(axis="x", visible=False)
-    h = [Line2D([], [], marker=amk[a_], ls="", mfc=COL["sae"], mec=INK, mew=0.4, ms=3.8, label=a_) for a_ in archs] + \
-        [Line2D([], [], color=COL["diffmeans"], lw=1.4, label="diff-of-means")]
-    ax.legend(handles=h, ncol=3, loc="upper left", fontsize=5.3, handletextpad=0.4, columnspacing=1.8, borderaxespad=0.1)
-
-    # ---- D program-linked features
-    ax = fig.add_subplot(gs[1, 6:12])
-    panel(ax, "D", dx=-0.15)
-    pf = {"scGPT": "tcell_scgpt_program_features_summary.csv", "TranscriptFormer": "tcell_transcriptformer_native_program_features_summary.csv",
-          "UCE": "tcell_uce_program_features_summary.csv", "Geneformer": "tcell_geneformer_program_features_summary.csv"}
-    for i, (mdl, f) in enumerate(pf.items()):
-        p = pd.read_csv(f"{R}/{f}")
-        for j, mth in enumerate(("pca", "ica", "sae")):
-            q = p[p["method"] == mth]["median_rank"]
-            ax.bar(i + (j - 1) * 0.25, q.mean(), width=0.22, color=COL[mth], yerr=[[q.mean() - q.min()], [q.max() - q.mean()]],
-                   error_kw=dict(ecolor=INK, lw=0.6, capsize=1.2), label=mth.upper() if i == 0 else None)
-    ax.axhline(14.5, color=MUTED, lw=0.7, ls="--")
-    ax.text(-0.45, 14.9, "chance", fontsize=5.4, color=MUTED, ha="left", va="bottom")
-    ax.set_xticks(range(4))
-    ax.set_xticklabels(list(pf), fontsize=5.8)
-    ax.set_ylabel("Rank of targeted program")
-    ax.set_ylim(0, 26)
-    ax.grid(axis="x", visible=False)
-    ax.legend(ncol=3, loc="upper left", fontsize=5.4, handlelength=1.2, columnspacing=0.9, borderaxespad=0.1)
-    save(fig, f"{OUT}/fig4_models.pdf")
-    print("fig4 done")
-
-# ============================================================================================ Figure 5
+# ============================================================================================ Archived atlas comparison
 if "5" in WHICH:
     fig, axs = plt.subplots(1, 3, figsize=(TEXTWIDTH, 1.85), gridspec_kw=dict(width_ratios=[1.3, 1.0, 1.0], wspace=0.6))
     plt.subplots_adjust(left=0.075, right=0.995, top=0.88, bottom=0.3)
@@ -503,7 +353,7 @@ if "5" in WHICH:
     from scipy import stats
     rho = stats.spearmanr(pts["fvu"], pts["comp"])[0]
     ax.text(0.97, 0.05, f"Spearman {rho:+.2f}\n(n = {len(pts)})", transform=ax.transAxes, ha="right", fontsize=5.4, color=MUTED)
-    ax.set_xlabel("Unexplained variance on\nT-cell activations (lower = better)")
+    ax.set_xlabel("Unexplained variance on\nT-cell model activations (lower = better)")
     ax.set_ylabel("Composite, SAE top-10")
     ax.set_ylim(0, 0.6)
     ax.legend(loc="upper left", fontsize=5.2, handletextpad=0.1, borderaxespad=0.1, labelspacing=0.2)

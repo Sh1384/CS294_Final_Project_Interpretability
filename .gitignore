@@ -12,3 +12,8 @@ __pycache__/
 *.blg
 *.log
 *.out
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+.DS_Store
+/scsteer-code.tar.gz

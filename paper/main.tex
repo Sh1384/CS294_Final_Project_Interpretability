@@ -1,8 +1,11 @@
 \documentclass{article}
 
-% "preprint" shows the author names. Remove the option for an anonymous submission.
-% Replace it with "final" for the camera-ready version.
+% Show author names without a conference notice on the class submission.
 \usepackage[preprint]{neurips_2026}
+\makeatletter
+\renewcommand{\@notice}{}
+\makeatother
+
 
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -37,216 +40,181 @@
 }
 
 \begin{document}
+\raggedbottom
 
 \maketitle
 
 \begin{abstract}
-Researchers increasingly use sparse autoencoders (SAEs) and other feature dictionaries to interpret single-cell foundation models, and they usually judge a feature by how well it associates with known biology.
-We ask whether features that look interpretable also give effective and selective control over the model.
-In four frozen models (scGPT, Geneformer, TranscriptFormer and UCE) we steer resting CD4 T cells toward the activated state with directions from PCA, ICA, SAEs, a logistic probe and a difference-of-means baseline.
-We score each intervention on held-out donors for effectiveness, preservation of cell identity and agreement with measured expression changes.
-The difference-of-means direction is the best or close to the best method wherever additive steering works, and single SAE features are the weakest learned handles.
-A rerun on 106 donors reproduces this ordering.
-A feature's association with the cell state predicts its steering effect only moderately, and gene-set enrichment, ChIP-seq and multiome annotations do not predict it at all.
-Random directions pass the same annotation tests as learned features.
-The best directions also pass tests that played no part in their selection. They raise co-regulated programs, transfer to unseen donors without re-tuning and agree with CRISPR activation data.
-SAEs still have a role. In Geneformer no additive direction works, and clamping a small set of SAE features is the only intervention that steers T-cell activation.
-Training dictionaries on an atlas of 92 million cells improves reconstruction but does not improve steering.
-We conclude that annotation alone is weak evidence of interpretability and that intervention tests against simple supervised baselines should accompany it.
+Researchers commonly use sparse autoencoders (SAEs) to interpret single-cell foundation models. The interpretability of SAE features is evaluated by observing whether they highly correlate with known biological features. However, it is understudied how effective SAE features are for activation steering in single-cell models, which would provide useful information on both how well one can steer single-cell models and how effective SAEs are at representing internal model dynamics compared to simple baselines. We evaluate SAEs against principal component analysis (PCA), independent component analysis (ICA), logistic probing, and difference-of-means (DOM) on steering resting CD4 T cells toward the activated state in several models. DOM performs at or near the top in three of four models. In Geneformer, clamping ten SAE features outperforms both additive steering and clamping linear projections. We also find that a feature's correlation with the cell state predicts its steering effect only moderately, and gene-set enrichment, ChIP-seq and multiome annotations provide little guidance in choosing features for steering.
 \end{abstract}
 
 \section{Introduction}
 
-Foundation models trained on tens of millions of single-cell transcriptomes \citep{cui2024scgpt,theodoris2023geneformer,rosen2023uce,pearce2025transcriptformer} have become a target for mechanistic interpretability.
-Sparse autoencoders \citep{bricken2023monosemanticity,cunningham2023sae,templeton2024scaling} trained on their activations yield features that align with cell types, pathways and gene programs \citep{pedrocchi2025sae,claye2025concepts,kendiukhov2026sae,hu2026interpretfm,schuster2024sae}, as they do for protein language models \citep{simon2024interplm,adams2025mechbio}.
-Most of this evidence is associational. Authors call a feature interpretable when its activity correlates with a label or when its top genes are enriched for a gene set.
+Researchers use sparse autoencoders (SAEs) to identify features in single-cell foundation models and interpret them through associations with cell types and gene sets \citep{pedrocchi2025sae,claye2025concepts}. A feature can reliably distinguish two cell states yet have little effect on the model's predictions when we change it. For example, a feature that tracks metabolism may distinguish stimulated T cells from resting T cells even if changing it affects only a few metabolic genes.
 
-Work on language models suggests that association may not be enough. The direction that best reads a concept from the activations often differs from the direction that best writes it \citep{marks2023geometry,arditi2024refusal}. Direct steering benchmarks have also found that SAE features trail simple supervised baselines such as difference-of-means \citep{wu2025axbench,rimsky2024caa,turner2023actadd}, and SAEs have not consistently improved downstream tasks \citep{karvonen2025saebench,kantamneni2025probing}. The outcome depends on how features are selected \citep{jorgensen2026steering}.
-Nobody has yet tested whether these findings carry over to biological models. \citet{yanovsky2026steering} steered a single-cell model with SAE features, but they did not compare feature-finding methods under one protocol, include a supervised baseline, or score outcomes with information that was independent of feature selection.
+We test how well a feature's association with a biological state predicts its ability to steer the model toward that state. In four frozen models, we modify the internal representations of resting CD4 T cells to reproduce the response to stimulation. We compare SAE features with PCA and ICA components, a logistic probe and a simple baseline that subtracts the mean resting representation from the mean stimulated representation.
 
-We run this comparison (Figure~\ref{fig:overview}A). We use a biological contrast with abundant ground truth, resting versus stimulated human CD4 T cells. We obtain candidate directions from PCA, ICA, SAEs, a logistic probe and difference-of-means, and we add each one to the residual stream of a frozen model at matched norm. We then ask whether the steered cells moved toward real activated cells, whether they kept their cell identity, and whether the decoded expression change agrees with the measured one. We choose features and steering strengths without access to the donors used for scoring. We make four contributions.
+We evaluate each intervention on cells from held-out donors. We measure how closely the steered representations resemble those of stimulated cells, how well cells retain their naive or memory identity, and how closely predicted changes in gene expression match the measured response. Together, these measures distinguish a broad stimulation response from a shift that merely changes a classifier's prediction.
 
-\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
-  \item We build a steering benchmark for single-cell foundation models with three metrics, held-out donors and independent validation data, and we apply it to four models and five SAE architectures.
-  \item We show that association with the target state is necessary for control but far from sufficient, and that enrichment, ChIP-seq and multiome annotations neither predict control nor separate learned features from random directions.
-  \item We show that a difference-of-means direction leads or ties wherever additive steering works, that single SAE features are weak and seed-dependent, and that SAE clamping is nonetheless the only intervention that steers Geneformer.
-  \item We show that dictionaries trained on 92 million atlas cells, with up to 16{,}384 latents, reconstruct T-cell activations better and steer no better.
-\end{itemize}
+Features that distinguish resting and stimulated cells almost perfectly vary widely in steering effectiveness. The difference of means performs at or near the top in three of the four models. In Geneformer, adding a fixed vector has little effect. Moving ten SAE features toward their mean values in stimulated cells produces a much larger response across all tested layers. Applying the same adjustment to PCA components or the projection along the difference of means yields smaller effects.
+
+\section{Related work}
+
+\textbf{Interpreting single-cell models.} An SAE represents each activation as a sparse combination of learned vectors. Examining the cells in which a feature is active can suggest a biological interpretation. Prior work has evaluated these interpretations against known biological labels \citep{shahsavand2026groundtruth} and used SAE features to steer cell identity \citep{yanovsky2026steering}. We compare several ways of finding features while holding the input cells, intervention site and evaluation criteria fixed.
+
+\textbf{Steering and evaluation.} In language models, adding a vector to intermediate activations can alter the model's outputs \citep{turner2023actadd}. AxBench found that a difference of means often outperformed SAE features for steering \citep{wu2025axbench}. Single-cell data provide an additional check on the effect of steering. We can compare the model's predicted change in expression with the response measured in stimulated cells from donors excluded from feature selection.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{fig1_overview.pdf}
-  \caption{\textbf{Steering benchmark and headline result on scGPT.}
-  \panel{A}~We add a direction $u$ from one of six sources to the residual stream of a frozen model at block $\ell$ and score the steered cell on effectiveness (E), specificity (S) and validity (V).
-  \panel{B}~Composite score (harmonic mean of E, S and V) by steered layer for resting CD4 T cells steered toward activation, on held-out donors. The band shows $\pm 1$ SD over five SAE seeds.
-  \panel{C}~Energy-distance reduction as a function of steering strength $\alpha$ at layer 9. We clip values below $-0.6$ for display.
-  \panel{D}~The three metrics at layer 9 at the selected strength.}
+  \caption{\textbf{Steering resting CD4 T cells toward stimulation in scGPT.}
+  \panel{A}~Intervention and readouts.
+  \panel{B}~Composite score by layer on held-out donors. SAE curves show five-seed means. Shading shows $\pm1$ SD for SAE top-10.
+  \panel{C}~Energy-distance reduction at layer 9 before clipping, displayed down to $-0.6$.
+  \panel{D}~Scores at the selected strength for each direction at layer 9.}
   \label{fig:overview}
 \end{figure}
-
-\section{Related work}
-
-\textbf{Interpreting single-cell and biological foundation models.}
-Several groups have trained SAEs on scGPT, Geneformer and related models and annotated the features with ontologies, gene sets and cell-type labels \citep{pedrocchi2025sae,claye2025concepts,kendiukhov2026sae,hu2026interpretfm,schuster2024sae}. Others have traced circuits with transcoders and attribution \citep{hosokawa2025transcoder,kendiukhov2026circuit}.
-\citet{shahsavand2026groundtruth} evaluate SAE features against ground truth, and \citet{yanovsky2026steering} steer cell identity with SAE features.
-Our study compares SAEs with PCA, ICA and supervised directions under one protocol, tests whether annotation quality predicts intervention effect, and validates on data that played no part in selection.
-Single-cell foundation models do not always outperform simple baselines in zero-shot use \citep{kedzierska2025zeroshot,ahlmanneltze2025linear}, which is why we include simple baselines here.
-
-\textbf{Steering and its evaluation.}
-Activation addition and contrastive directions steer language models \citep{turner2023actadd,rimsky2024caa,arditi2024refusal}. AxBench \citep{wu2025axbench} scores steering with a harmonic mean of three scores and finds that SAEs trail difference-of-means. SAEBench \citep{karvonen2025saebench} shows that proxy metrics such as reconstruction do not track downstream usefulness. Our composite follows the AxBench form with biological analogues of its three axes. We evaluate TopK \citep{gao2024topk}, BatchTopK \citep{bussmann2024batchtopk}, L1 \citep{bricken2023monosemanticity}, JumpReLU \citep{rajamanoharan2024jumprelu} and Gated \citep{rajamanoharan2024gated} SAEs.
 
 \section{Methods}
 \label{sec:methods}
 
-\textbf{Models.} We keep all models frozen. scGPT \citep{cui2024scgpt} (12 layers, width 512) is our reference model and receives the most complete analysis. We run every analysis on Geneformer \citep{theodoris2023geneformer} (18 layers, width 1{,}152), TranscriptFormer \citep{pearce2025transcriptformer} (12 layers, width 2{,}048) and UCE \citep{rosen2023uce} (33 layers, width 1{,}280) at fewer layers. We read each model out in two ways. The first is its final cell embedding. The second is the expression predicted by its own pretrained head, which is the cell-embedding decoder for scGPT, the masked-gene head for Geneformer, the count head for TranscriptFormer and the binary expression decoder for UCE. We validated each readout on unsteered cells before using it (Appendix~\ref{app:models}).
+\textbf{Task and data.} Our primary dataset contains naive and memory CD4 T cells from four donors, either resting or stimulated through CD3/CD28 for five days \citep{canogamez2020}. We fit directions on two donors and reserve two for evaluation. We use a second cohort of 106 donors \citep{soskic2022} in two ways. To measure transfer, we apply the original interventions unchanged. To measure reproducibility, we repeat the entire procedure with 63 training donors and two evaluation groups of 21 and 22 donors (Appendix~\ref{app:data}).
 
-\textbf{Data.} Our primary dataset contains sorted naive and memory CD4 T cells from four donors, either resting or stimulated through CD3/CD28 for five days \citep{canogamez2020}. We fit on two donors, validate on one and test on one. For replication we rerun the whole pipeline on 106 donors \citep{soskic2022}, split 63/21/22. Several datasets serve only as external checks. These are T cells from another laboratory \citep{szabo2019}, a multiome time course \citep{katko2025}, the 10x PBMC multiome \citep{tenx2020multiome}, genome-wide CRISPR screens with Perturb-seq \citep{schmidt2022} and ChIP-seq target sets \citep{zou2024chipatlas}. Interferon-$\beta$ stimulation of PBMCs \citep{kang2018} tests a second program across cell types, and scBaseCount \citep{youngblood2025scbasecount} supplies an unlabeled atlas. Appendix~\ref{app:data} gives details.
+\textbf{Models and readouts.} We freeze scGPT, TranscriptFormer, UCE and Geneformer \citep{cui2024scgpt,pearce2025transcriptformer,rosen2023uce,theodoris2023geneformer}. We intervene at one layer at a time and run the remaining layers normally (Figure~\ref{fig:overview}A). We examine both the final cell embedding and predicted gene expression. Each model supplies its own expression readout, so we first check how well it recovers the measured response from unmodified cells (Appendix~\ref{app:models}).
 
-\textbf{Directions.} At each analysed layer we collect residual-stream activations at gene-token positions from training donors. We fit PCA (128 components), FastICA \citep{hyvarinen2000ica} (128 components) and a TopK SAE \citep{gao2024topk} (2{,}048 latents, $k=32$, five seeds). We define a feature's cell-level activity as its mean over the cell's tokens and its association as the AUROC for resting versus activated training cells. From each dictionary we take the most associated feature (top-1) and a combination of the ten most associated features, weighted by their activity difference (top-10). Our supervised references are the difference of class means (\dom) and the weight vector of a logistic probe. Random directions serve as controls. Appendix~\ref{app:sae} covers other SAE architectures and wider SAEs.
+\textbf{Learning features.} At each tested layer we collect the hidden vectors that represent individual gene tokens. We fit principal component analysis (PCA), independent component analysis (FastICA, \citealp{hyvarinen2000ica}) and a TopK SAE \citep{gao2024topk} without stimulation labels. PCA finds orthogonal directions of high variance. ICA estimates statistically independent sources. We use each source's mixing vector to steer because it describes how changing that source changes the hidden representation. We call the set of features learned by one fit of a method at one model layer a \emph{dictionary}. For example, fitting PCA at layer 9 of scGPT gives one dictionary of 128 components. Fitting ICA there gives another 128 components. Each SAE fit gives a dictionary of 2,048 features, of which at most 32 are active per token. Each feature has an activity we can measure and a direction we can use for steering.
 
-\textbf{Steering.} For a unit direction $u$ we set $h_\ell \leftarrow h_\ell + \alpha\, g_\ell\, u$ at every token of block $\ell$. Here $g_\ell$ is the norm of the resting-to-activated mean difference at that layer, so $\alpha$ is in units of the natural gap and all methods are norm-matched. We sweep $\alpha$ from 0.5 to 16. We also test an intervention native to SAEs, which clamps the top 1, 10 or 50 features to their mean activated-state activation at each token and keeps the SAE error term. Its linear analogue, the projection clamp, sets the projection onto a direction to its activated-state mean.
+\textbf{Selecting directions.} We average each feature's activity over a cell's tokens and measure how well it distinguishes stimulated from resting training cells. A feature that fires in resting cells can be just as informative as one that fires in stimulated cells. We therefore rank by $\max(\mathrm{AUROC},1-\mathrm{AUROC})$ and reverse the direction of features associated with rest. We use either the highest-ranked feature (top-1) or the sum of the top ten directions, each weighted by the absolute difference in mean activity between states (top-10). Thus labels guide both selection and weighting.
 
-\textbf{Metrics.} We fit all reference quantities on unsteered training cells.
-Effectiveness (E) is the reduction in energy distance \citep{szekely2013energy} to real activated cells, $1-\mathrm{ED}(\text{steered},\text{activated})/\mathrm{ED}(\text{resting},\text{activated})$. We compute it in the top 50 principal components of the final cell embedding and clip it to $[0,1]$.
-Specificity (S) is the class-balanced fraction of cells that keep their naive or memory label under a probe (or their cell type, for PBMCs), rescaled so that chance equals 0.
-Validity (V) is the Spearman correlation between the steering-induced change in decoded expression and the measured log fold change between activated and resting held-out cells, clipped to $[0,1]$. Decoding real activated cells gives a ceiling of about 0.6 for V in all four models.
-The composite is the harmonic mean of the three, following \citet{wu2025axbench}.
-For each direction we choose $\alpha$ on one held-out donor and report all metrics on the other. We then swap the two donors and average. SAE results are means over five seeds.
+Our simplest baseline subtracts the mean resting representation from the mean stimulated representation (\dom). We also use the weight vector of a logistic probe trained to distinguish the states and include random directions as controls.
 
-\textbf{Comparing across models.} The models differ in depth, so no single layer index is comparable across them. When we compare models we therefore select the layer of each method together with its strength on the held-out donor (Table~\ref{tab:main}, Figure~\ref{fig:models}A). Appendix~\ref{app:models} reports every layer and the mean over layers. A few follow-up analyses ran at one layer per model, and we name that layer wherever we use them.
+\textbf{Additive steering.} Let $\Delta_\ell$ be the difference between the two training means at layer $\ell$. For every non-padding token we update its hidden vector $h_\ell$ by
+\[
+ h'_\ell=h_\ell+\alpha\,g_\ell\,u,\qquad g_\ell=\|\Delta_\ell\|_2,\qquad \|u\|_2=1.
+\]
+Each method supplies its own direction $u$. The common scale $g_\ell$ ensures that all methods move tokens the same distance at a given strength $\alpha$. For example, at $\alpha=1$, \dom{} adds exactly $\Delta_\ell$, while PCA moves the same distance along its selected direction.
 
-\textbf{Avoiding circular evaluation.} We select features in activation space and judge them in embedding space and decoded-expression space. We score co-regulated programs after removing every gene in a T-cell activation set, and we apply directions unchanged to independent datasets. We revised two metric definitions during development, one of them after seeing T-cell results. The revision did not change the ranking of methods (Appendix~\ref{app:methods}).
+\textbf{Clamping.} A fixed shift can overshoot for a token already close to the target. We also test an intervention that adapts to the token. For each selected SAE feature, we move its activity toward the mean in stimulated training cells. At $\alpha=1$ the feature reaches that mean, while at $\alpha=0.5$ it moves halfway. We decode the change and add it to the original hidden vector, preserving the SAE reconstruction error. A projection clamp applies the same rule to a token's projection onto a linear direction (Appendix~\ref{app:methods}).
+
+\textbf{Metrics.} We fit reference quantities on unsteered training cells and evaluate three aspects of the response.
+\begin{itemize}[leftmargin=*,nosep]
+\item \emph{Effectiveness (E)} measures how much the steered population approaches the stimulated population. We compute the fractional reduction in energy distance \citep{szekely2013energy} in the top 50 principal components of the final cell embedding. A score of 0.5 means the intervention halves the distance.
+\item \emph{Specificity (S)} measures whether a probe still assigns cells their original naive or memory label. We weight the two subtypes equally and rescale chance performance to zero, so predicting the majority subtype for every cell earns no credit.
+\item \emph{Validity (V)} measures agreement across genes between the change in decoded expression and the measured log fold change in held-out cells, using Spearman correlation. For comparison, decoding real stimulated and resting cells gives a correlation near 0.6.
+\end{itemize}
+We clip E and V to $[0,1]$ and take the harmonic mean of E, S and V \citep{wu2025axbench}. A low score on any one metric limits the composite.
+
+\textbf{Selection and evaluation.} For each method and model we choose the layer and strength that maximize the composite on one held-out donor, score that pair on the other, then swap donors and average. For layer-specific plots we tune strength at each layer. We average SAE results over five seeds unless noted. For zero-shot transfer, we reuse the original direction and strength.
 
 \section{Results}
 
-\subsection{A supervised direction is the strongest steering handle on scGPT}
+\subsection{A difference of means is competitive in three of four models}
 \label{sec:headline}
 
-Figure~\ref{fig:overview}B shows the composite score at six layers of scGPT. \Dom{} is the best method at layers 1, 3 and 9, with composites between 0.57 and 0.68. At layers 5, 7 and 11 a PCA or ICA top-10 combination leads by at most 0.04. These combinations use label-derived weights and nearly reconstruct the supervised direction (cosine 0.91 to 0.98 with \dom{} at layers 5 to 11), so we regard them as supervised directions expressed in an unsupervised basis. No single unsupervised feature beats \dom{} at any layer. Single SAE features are the weakest learned handles (0.11 to 0.30) and the least reproducible, with a mean pairwise cosine of 0.24 to 0.55 between the top features of different seeds. Combining ten SAE features recovers part of the gap.
+\Dom{} scores highest in scGPT and UCE and comes within 0.03 of the best method in TranscriptFormer (Table~\ref{tab:main}). In scGPT it leads at three of six layers. At the other three, PCA or ICA top-10 leads by at most 0.04 (Figure~\ref{fig:overview}B). These combinations point in nearly the same direction as \dom{} at layers 5--11 (cosine similarity 0.91--0.98). No single PCA component, ICA component or SAE feature beats \dom{} at any scGPT layer.
 
-Dose--response curves are smooth and peak at $\alpha$ between 2 and 3. Beyond $\alpha\approx 4$ every direction pushes cells off the data manifold (Figure~\ref{fig:overview}C). At layer 9, \dom{} moves cells 59\% of the way to real activated cells, preserves the naive and memory labels (S $=0.95$) and reaches V $=0.60$ against a ceiling of 0.62 (Figure~\ref{fig:overview}D). When every method uses its own best layer, \dom{} still leads on scGPT, and the best SAE intervention trails it by 0.13 (Table~\ref{tab:main}). The logistic probe behaves differently. Its direction flips the activation classifier in every cell but barely moves cells toward real activated cells (E $=0.13$). The best direction for reading the state is therefore a poor direction for writing it, as in language models \citep{marks2023geometry}.
+The gap between a single feature and a combination depends on the model. In scGPT the best single SAE feature selected by training AUROC scores 0.37, rising to 0.48 for the top ten and 0.55 for clamping ten. In UCE the corresponding scores are 0.56, 0.62 and 0.67, bringing clamping within 0.01 of \dom{}. In TranscriptFormer even a single ICA component scores 0.75, close to the best combination at 0.77.
 
-A bootstrap over cells gives 95\% intervals of at most $\pm0.01$ on the composite, and the two donor folds differ by at most 0.02 (Appendix~\ref{app:methods}). Section~\ref{sec:validation} addresses wider donor variation with 106 donors.
+\textbf{Steering effects in scGPT.} At scGPT layer 9, \dom{} reduces the energy distance to stimulated cells by 59\%, preserves subtype identity ($S=0.95$) and produces expression changes that correlate with the measured response ($V=0.60$). Increasing strength helps only up to a point. The strongest directions peak around $\alpha=2$ to 3, then lose effectiveness as the displacement grows. The logistic probe flips its own prediction for every cell but reduces the distance by only 13\% (Figure~\ref{fig:overview}C,D). The expression change induced by \dom{} also correlates with the response measured in a separate laboratory \citep{szabo2019} (Spearman 0.32 versus $-0.05$ for random directions).
+
+\textbf{Replication on 106 donors.} When we repeat the scGPT analysis on 106 donors, PCA top-10 and \dom{} score 0.66 and 0.65, compared with 0.21 for a single SAE feature. The relative performance of individual decompositions changes. A single PCA component improves from 0.45 to 0.58, while ICA top-10 falls from 0.64 to 0.37. The stability of \dom{} across cohorts therefore stands out even among the linear methods.
+
+\textbf{Transfer to unseen donors.} Without refitting or adjusting strength, the original layer-9 \dom{} intervention reduces the distance to the five-day target by 46\% in these donors. The same strength overshoots the 16-hour target. Adjusting strength on the target cohort recovers part of the effect, suggesting that stimulation time matters when choosing the size of the intervention (Appendix~\ref{app:validation}).
 
 \begin{table}[t]
-  \caption{\textbf{Composite score (harmonic mean of E, S and V) with the layer and strength of every method selected on one held-out donor and scored on the other.} Each method therefore uses its own best layer among those we analysed in each model. SAE rows are means over five seeds. The second column reports the independent rerun on 106 donors \citep{soskic2022}, and all other columns use the four-donor data \citep{canogamez2020}. Clamp-10 sets ten SAE features to their activated-state values. Bold marks the best value in each column.}
+  \caption{\textbf{Composite scores on held-out donors.} We select layer and strength separately for each method. The median uses the four displayed model scores and excludes the 106-donor scGPT replication. SAE scores average five seeds. Bold marks each column's highest score.}
   \label{tab:main}
   \centering
   \small
-  \setlength{\tabcolsep}{5pt}
-  \begin{tabular}{lccccc}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcccc@{\hspace{12pt}}c@{\hspace{12pt}}c@{}}
     \toprule
-    Direction or intervention & scGPT & scGPT (106 donors) & TranscriptFormer & UCE & Geneformer \\
+    & \multicolumn{4}{c}{Original study (4 donors)} & Summary & Replication \\
+    \cmidrule(lr){2-5}\cmidrule(lr){6-6}\cmidrule(l){7-7}
+    Method & scGPT & TranscriptFormer & UCE & Geneformer & Median & scGPT (106 donors) \\
     \midrule
-    Diff-of-means   & \textbf{0.68} & 0.65 & 0.74 & \textbf{0.68} & 0.13 \\
-    PCA top-10      & 0.65 & \textbf{0.66} & 0.74 & 0.66 & 0.18 \\
-    ICA top-10      & 0.64 & 0.37 & \textbf{0.77} & 0.67 & 0.11 \\
-    SAE top-10      & 0.48 & 0.47 & 0.68 & 0.62 & 0.21 \\
-    SAE clamp-10    & 0.55 & 0.37 & 0.67 & 0.67 & \textbf{0.53} \\
-    PCA top-1       & 0.45 & 0.58 & 0.71 & 0.45 & 0.17 \\
-    ICA top-1       & 0.56 & 0.17 & 0.75 & 0.61 & 0.20 \\
-    SAE top-1       & 0.37 & 0.21 & 0.62 & 0.56 & 0.26 \\
-    Logistic probe  & 0.50 & 0.27 & 0.54 & 0.43 & 0.11 \\
-    Random          & 0.08 & 0.04 & 0.15 & 0.09 & 0.07 \\
+    Diff-of-means & \textbf{0.68} & 0.74 & \textbf{0.68} & 0.13 & \textbf{0.68} & 0.65 \\
+    PCA top-10 & 0.65 & 0.74 & 0.66 & 0.18 & 0.66 & \textbf{0.66} \\
+    ICA top-10 & 0.64 & \textbf{0.77} & 0.67 & 0.11 & 0.66 & 0.37 \\
+    SAE top-10 & 0.48 & 0.68 & 0.62 & 0.21 & 0.55 & 0.47 \\
+    SAE clamp-10 & 0.55 & 0.67 & 0.67 & \textbf{0.53} & 0.61 & 0.37 \\
+    PCA top-1 & 0.45 & 0.71 & 0.45 & 0.17 & 0.45 & 0.58 \\
+    ICA top-1 & 0.56 & 0.75 & 0.61 & 0.20 & 0.59 & 0.17 \\
+    SAE top-1 & 0.37 & 0.62 & 0.56 & 0.26 & 0.47 & 0.21 \\
+    Logistic probe & 0.50 & 0.54 & 0.43 & 0.11 & 0.47 & 0.27 \\
+    Random & 0.08 & 0.15 & 0.09 & 0.07 & 0.09 & 0.04 \\
     \bottomrule
-  \end{tabular}
+  \end{tabular*}
 \end{table}
 
-\subsection{Association predicts control only moderately, and annotation does not}
+\subsection{Highly predictive features vary widely in steering effectiveness}
 \label{sec:association}
 
-Our central question is whether the apparent interpretability of a feature tells us how well it steers. We steered the ten most associated and ten random features of each dictionary one at a time. Random features do nothing and highly associated features do something, so association and effectiveness correlate (Figure~\ref{fig:association}A, Spearman 0.54 to 0.60 at layer 9 of scGPT). Association does not determine the size of the effect, however. Among the 105 scGPT features with AUROC above 0.99, effectiveness ranges from 0 to 0.46 with a median near 0.1, well below \dom. We see the same spread in every model (Figure~\ref{fig:association}B). On TranscriptFormer, where steering is easiest, the effectiveness of such features ranges from 0.10 to 0.80.
+\textbf{Individual features (Figure~\ref{fig:association}A,B).} From each dictionary we took the ten features that best distinguished stimulated from resting training cells and ten others chosen at random. We steered each feature separately. For example, a point at $(1.0,0.1)$ in panel A represents a feature that perfectly separates the training cells but closes only 10\% of the distance to stimulated cells on held-out donors. Across the three methods at scGPT layer 9, the correlation between training AUROC and effectiveness was moderate (Spearman 0.54--0.60).
 
-Annotation strength carries no comparable signal. Across models, layers and dictionaries, the correlation between a feature's gene-set enrichment and its effectiveness scatters around zero. The correlation with its strongest ChIP-seq target enrichment does the same (Figure~\ref{fig:association}C). Annotation also fails to tell meaningful features from meaningless ones. Random directions in activation space acquire significant links to transcription-factor motif accessibility and to ChIP-seq target sets about as often as learned features do (Figure~\ref{fig:association}D). In a randomly initialised scGPT, about 70\% of dictionary features still pass the gene-set enrichment test. Multiome data can attach a name to a feature. For example, the top activation features track AP-1 motif accessibility in an unseen time course. Random directions pass the same statistical tests, so a name of this kind is weak evidence (Appendix~\ref{app:annotation}).
+Panel B focuses on features with AUROC above 0.99 across all tested layers. Among 105 such scGPT features, effectiveness ranged from 0 to 0.46 with a median near 0.10. On TranscriptFormer it ranged from 0.10 to 0.80. Even among features that distinguish the states almost perfectly, steering outcomes vary widely.
+
+\textbf{Biological annotations (Figure~\ref{fig:association}C,D).} We used ChIP-seq and ATAC-seq data only for interpretation. Neither assay influenced feature selection or steering scores.
+
+For each feature, we identified the 100 genes whose expression correlated most strongly with its activity in training cells. We tested whether these genes overlapped more than expected by chance with promoter targets of 19 transcription factors from ChIP-Atlas \citep{zou2024chipatlas}. We also tested for overlap with known biological pathways. Neither type of enrichment reliably predicted steering effectiveness (panel C).
+
+An independent CD4 T-cell study measured RNA and chromatin accessibility in the same nuclei \citep{katko2025}. We compared feature activity computed from RNA with ATAC-seq accessibility at regions containing transcription factor motifs. Several features were more active in nuclei with more accessible AP-1 motifs, although accessibility alone cannot establish AP-1 binding.
+
+We repeated both annotation tests on randomly generated directions. They received significant annotations about as often as learned features (panel D). A biological label alone therefore gives little guidance about which feature to steer.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{fig2_association.pdf}
-  \caption{\textbf{Association and annotation versus control.}
-  \panel{A}~Each point is one feature steered on its own (scGPT, layer 9). The horizontal axis shows its association with the activation label on training donors and the vertical axis its effectiveness on held-out donors. Open circles mark randomly chosen features.
-  \panel{B}~Effectiveness of all features with AUROC $>0.99$ at all layers of each model (GF denotes Geneformer and TF denotes TranscriptFormer). Bars mark \dom{} averaged over layers.
-  \panel{C}~Spearman correlation across features between effectiveness and three feature annotations, namely association AUROC, gene-set enrichment (Enr.) and ChIP-seq target enrichment. Each marker is one model, layer and dictionary type, and black bars show medians.
-  \panel{D}~Fraction of learned features and of random directions with at least one significant link to ATAC motif accessibility or to a ChIP-seq target set (sc denotes scGPT and U denotes UCE).}
+  \caption{\textbf{Feature activity, steering effectiveness and biological annotations.}
+  \panel{A}~Each dot is one feature at scGPT layer 9. Filled dots mark the ten highest-ranked features per dictionary, open dots ten randomly sampled features. The axes show training AUROC and held-out effectiveness (E).
+  \panel{B}~Each dot is one feature with AUROC $>0.99$. Colors follow A. Blue lines show \dom{} at layer 9 in A and averaged over the included layers in B.
+  \panel{C}~Each point is one Spearman correlation across 20 features from one dictionary. We correlate E with AUROC, gene-set enrichment (Enr.) or ChIP-seq enrichment (ChIP). Black bars mark medians.
+  \panel{D}~Bars show the fraction with at least one significant ATAC or ChIP-seq link. Striped bars use newly generated random directions. Open dots in A come from learned dictionaries. Appendix~\ref{app:annotation} details the tests.}
   \label{fig:association}
 \end{figure}
 
-\subsection{Steered cells pass tests that played no part in selection}
-\label{sec:validation}
-
-\textbf{Co-regulated programs.} In measured data, activation raises glycolysis, mTORC1, MYC, E2F, G2M, hypoxia and interferon programs even after we remove all activation genes from the gene sets. Steering with \dom{} or the top-10 combinations raises most of these programs in decoded expression and lowers ribosomal-protein genes, as the data show. Random directions do neither (Figure~\ref{fig:validation}A). The induced change also correlates with log fold changes from an independent laboratory (Spearman 0.32 for \dom, 0.24 for SAE top-10 and $-0.05$ for random directions).
-
-\textbf{Unseen donors.} We fixed directions and strengths on the four-donor data and applied them without re-tuning to resting cells from 106 other donors \citep{soskic2022}. For the matching five-day stimulation, \dom{} reaches E $=0.46$ on scGPT, 0.86 on TranscriptFormer and 0.47 on UCE. On scGPT the SAE top-10 combination reaches 0.33. In Geneformer SAE clamping transfers (0.49) and \dom{} does not (Figure~\ref{fig:validation}B). Effectiveness falls for shorter stimulations, and for 16-hour targets the five-day strength overshoots. The direction therefore transfers across donors, laboratories and time scales, whereas the dose needs re-tuning.
-
-\textbf{Causal reference.} \citet{schmidt2022} profiled 71 CRISPR-activation perturbations in primary T cells and scored each gene's effect on cytokine production. If steering toward activation is meaningful, the change it induces should resemble over-expression of positive regulators more than over-expression of negative regulators. \Dom{} meets this expectation on scGPT, TranscriptFormer and UCE, with correlations between 0.3 and 0.5 that are comparable to those of the measured activation signature. The scGPT probe direction and Geneformer's additive \dom{} are anti-aligned (Figure~\ref{fig:validation}C). Single random directions can reach correlations of similar magnitude, so we interpret only the sign pattern and report no significance levels.
-
-\textbf{Replication with 106 donors.} We reran the scGPT pipeline from scratch on the 106-donor dataset. The ordering holds. \Dom{} and PCA top-10 lead with composites of 0.57 to 0.66 over three layers, SAE top-10 reaches 0.34 to 0.46, and single SAE features reach 0.07 to 0.21. Donor-level bootstrap intervals are about $\pm0.01$ (Figure~\ref{fig:validation}D, Table~\ref{tab:main}). Two details change. A single PCA component performs almost as well as \dom{} on this dataset, and ICA performs worse. The best linear decomposition therefore depends on the dataset, while the strength of the supervised direction and the weakness of single SAE features do not.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{fig3_validation.pdf}
-  \caption{\textbf{Validation on information not used for selection.}
-  \panel{A}~Gene-set $z$-scores of the measured activation response (top row) and of decoded expression after steering (scGPT, layer 9). Stars mark co-regulated programs, which we score with all T-cell activation genes removed.
-  \panel{B}~Zero-shot effectiveness when we apply directions and strengths from the four-donor data to resting cells of 106 unseen donors, by stimulation time of the target cells (scGPT layer 9, TranscriptFormer layer 7, UCE layer 22, Geneformer layer 5). Solid lines show \dom{} (SAE clamp-10 for Geneformer).
-  \panel{C}~Agreement with CRISPR activation. We plot the Spearman correlation, across 71 perturbed genes, between each gene's cytokine-screen score and the similarity of its Perturb-seq signature to the steering-induced change, averaged over the IL-2, IFN-$\gamma$ and TNF-$\alpha$ screens, at the same layers as in panel B.
-  \panel{D}~Composite at layer 9 of scGPT on the four-donor data (open) and on the 106-donor rerun (filled). Bars show 95\% donor-bootstrap intervals, which are mostly smaller than the markers.}
-  \label{fig:validation}
-\end{figure}
-
-\subsection{The baseline holds in other models, and SAE clamping rescues Geneformer}
+\subsection{Clamping SAE features improves steering in Geneformer}
 \label{sec:models}
 
-Additive steering works well on TranscriptFormer and UCE, and \dom{} is at or near the top (Figure~\ref{fig:models}A, Table~\ref{tab:main}). On TranscriptFormer the ICA top-10 combination edges ahead of it, and single PCA and ICA components come close. On the four-donor data the best SAE intervention trails \dom{} by 0.06 on TranscriptFormer and by 0.01 on UCE. Single SAE features trail in both models. In the 106-donor rerun the SAE interventions fall further behind. At TranscriptFormer layer 7, for example, \dom{} scores 0.73 and the best SAE intervention scores 0.56.
+In Geneformer, adding the top ten SAE directions scores 0.21, compared with 0.13 for \dom{} and 0.53 for clamping ten SAE features (Table~\ref{tab:main}). The advantage holds at all four layers. When we fix the layer and tune only the strength, SAE clamp-10 scores between 0.48 and 0.52 (Figure~\ref{fig:models}A). It also leads in the 106-donor rerun.
 
-Geneformer behaves differently. No additive direction moves cells more than about 20\% of the way to the activated state, and none yields valid decoded expression (composite at most 0.23). The network damps the perturbation to 0.13 of its injected norm between layers 5 and 14 and rotates it until it is nearly orthogonal to the injected vector. Clamping ten SAE features steers at every layer, with composites of 0.48 to 0.52 (Figure~\ref{fig:models}B). The clamp also transfers to unseen donors (Figure~\ref{fig:validation}B) and replicates on 106 donors. The state-dependent form of the intervention does not explain this advantage, because projection-clamping \dom{} does not help. The SAE basis itself makes the difference. The advantage is limited to T-cell activation. No intervention steers the interferon response in Geneformer.
+\textbf{Attenuation in Geneformer.} Geneformer attenuates a fixed shift as it passes through the network. When we inject \dom{} at layer 5, the change at the cell token falls to 13\% of the injected norm by layer 14. By the final layer the change is nearly orthogonal to the original direction. Clamping changes the size and sign of the adjustment for each token according to how far its features are from their stimulated means. We use linear projections to test how much of the improvement comes from adapting the adjustment to each token.
 
-Two further results hold across models (Appendices~\ref{app:models} and \ref{app:sae}).
-First, the SAE architecture does not change the conclusion. The best intervention of TopK, BatchTopK, L1, JumpReLU and Gated SAEs stays below \dom{} on scGPT, near it on TranscriptFormer and UCE, and far above it on Geneformer (Figure~\ref{fig:models}C).
-Second, SAEs perform better on specific programs than on the whole-cell state change. When we steer the feature best linked to each of 29 predefined programs, the targeted program ranks among the most changed, and SAE features give the most specific response on the three models where additive steering works (Figure~\ref{fig:models}D). This test is partly circular because we choose each feature with the gene set that later scores it.
+\textbf{Clamping linear projections.} We applied the same adjustment to each token's projection onto \dom{}. We also clamped the ten most predictive PCA components individually, giving the intervention ten coordinates to adjust, just as in SAE clamp-10. Both controls use stimulated training means and the same held-out evaluation protocol.
 
-\begin{figure}[t]
+Clamping the \dom{} projection scores at most 0.13. Clamping ten PCA components improves on additive PCA at all four layers, but peaks at 0.24 (Figure~\ref{fig:models}B). At layer 8, for example, PCA improves from 0.16 to 0.24, while SAE clamping scores 0.50. Adapting the intervention to each token helps PCA, yet even with ten adjustable components it falls well short of the SAE. The comparison leaves open which properties of the learned SAE features account for the remaining gap.
+
+\begin{figure}[!htb]
   \centering
-  \includegraphics[width=\linewidth]{fig4_models.pdf}
-  \caption{\textbf{Four models and five SAE architectures.}
-  \panel{A}~Composite score of key interventions on the four-donor data with each model's own expression readout. We select the layer and strength of every intervention on one held-out donor and score it on the other.
-  \panel{B}~Geneformer by steered layer. SAE clamping works where every additive direction fails.
-  \panel{C}~Best SAE intervention (additive top-10, clamp-10 or clamp-50) for five SAE architectures at the layer named under each model. The blue line shows \dom{} at the same layer.
-  \panel{D}~Rank of the targeted program among 28 scored programs when we steer the feature best linked to each program. Bars show the mean over layers of the per-layer median, whiskers show the range over layers, and the dashed line shows the rank expected without specificity.}
+  \includegraphics[width=\linewidth]{fig3_sae.pdf}
+  \caption{\textbf{Steering CD4 T-cell activation in Geneformer.}
+  \panel{A}~Clamping ten SAE features compared with adding a fixed vector from each method.
+  \panel{B}~The same SAE curve compared with clamping one \dom{} projection or ten PCA projections. Both panels show held-out composite scores with strength selected separately at each layer.}
   \label{fig:models}
-\end{figure}
-
-\subsection{Larger training sets and wider dictionaries do not improve steering}
-\label{sec:atlas}
-
-Dictionaries fit on a few tens of thousands of T cells might be too small to yield clean features. We therefore also fit dictionaries on scGPT activations of scBaseCount at three scales. The largest is the full human release, for which we streamed 14{,}771 experiments and 92 million cells through the model after excluding experiments that mention T-cell stimulation. We then selected and steered features exactly as before.
-
-Atlas-trained dictionaries still contain features that associate almost perfectly with activation. At every scale, however, they steer no better than in-distribution dictionaries and usually worse, and all of them remain below \dom{} (Figure~\ref{fig:atlas}A). Wider SAEs make the dissociation explicit. A 16{,}384-latent SAE trained on the atlas reconstructs T-cell activations better than the in-distribution SAE and still ranks among the worst steering dictionaries. Across atlas SAEs, lower reconstruction error goes with worse steering (Figure~\ref{fig:atlas}B). The scales differ in composition as well as size, so we do not interpret individual changes between them (Appendix~\ref{app:atlas}).
-
-The benchmark also applies beyond T cells. A single interferon direction computed over all PBMCs steers every cell type we tested in scGPT, TranscriptFormer and UCE and preserves cell identity. It fails in Geneformer (Figure~\ref{fig:atlas}C).
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{fig5_atlas.pdf}
-  \caption{\textbf{Atlas-scale dictionaries and a second program.}
-  \panel{A}~Composite score on scGPT, averaged over layers 7 and 9, when we fit dictionaries on the T-cell data or on scBaseCount subsets of increasing size. We always select features on T-cell training donors.
-  \panel{B}~Unexplained variance of atlas-trained SAEs on T-cell activations against the steering composite of their top-10 combination. Each point is one scale, layer and width.
-  \panel{C}~Effectiveness per cell type of one global \dom{} interferon direction in PBMCs (scGPT layer 11, TranscriptFormer layer 7, UCE layer 22, Geneformer layer 8).}
-  \label{fig:atlas}
 \end{figure}
 
 \section{Discussion and limitations}
 \label{sec:discussion}
 
-In four single-cell foundation models, the usual criteria for interpretability do not identify good handles for control. Association with the target state is a prerequisite, but it leaves most of the variation in steering effect unexplained. Enrichment, ChIP-seq and multiome annotations explain none of it, and random directions pass the same tests. A difference-of-means direction costs almost nothing to compute and is the method to beat wherever a constant shift of the residual stream works. Its effects survive transfer to unseen donors and comparison with CRISPR perturbations. SAEs retain clear strengths. They provide the only route to control in Geneformer, they give the most program-specific responses, and combinations of their features come close to the baseline in two models. Our results therefore concern how the field evaluates features and do not argue against dictionary learning. A feature label is a hypothesis, and an intervention compared with a supervised baseline is an inexpensive way to test it.
+Accurate classification does not guarantee effective steering. For whole-cell transitions, \dom{} provides a strong, inexpensive baseline. In Geneformer, adjusting each SAE feature separately for each token outperformed adding a fixed vector built from the same ten features.
 
-\textbf{Limitations.} Our primary dataset has four donors. We repeated the main analyses with 106 donors from the same laboratory, and SAE directions did not pass the CRISPR check there. Resting and five-day-activated cells are almost linearly separable, and all resting cells come from one batch. Subtler programs may favour sparse features, as the program-level results suggest. We measure validity through each model's own decoder, so it reflects what the model predicts and not what cells would do. We inferred UCE's decoder wiring because its training code is unreleased. We revised two metric definitions during development, one of them after seeing results. The CRISPR comparison supports a sign pattern and not calibrated significance. Appendix~\ref{app:limitations} lists further caveats.
+\textbf{Scope and generalization.} Our score rewards the overall stimulation response and may undervalue selective control of a single pathway. The primary study has four donors, all resting cells come from one batch, and the five-day contrast is almost linearly separable. The 106-donor study supports the ranking for this contrast. Geneformer's clamping advantage did not extend to interferon stimulation (Appendix~\ref{app:validation}).
+
+\textbf{Biological interpretation.} Even for real stimulated cells, decoder predictions only partly agree with measured expression. This limits comparisons of absolute scores across models (Appendix~\ref{app:limitations}). Establishing a mechanism in living cells requires independent experimental evidence.
+
+\paragraph{AI use.} We used AI coding agents to implement and run experiments, analyze outputs and help draft and edit the manuscript. All authors reviewed the code and text, verified the research and take full responsibility for the reported results.
+
+\paragraph{Author contributions.} All authors contributed equally to design, experiments, analysis and writing. Model leads were Shervin Goudarzi (scGPT), Arshia Nayebnazar (TranscriptFormer), Parshawn Gerafian (UCE) and Rishi Athavale (Geneformer).
+
+\paragraph{Data and code availability.} We used public data from BioStudies (S-BSST2978), the \href{https://trynkalab.sanger.ac.uk/}{Trynka Lab portal} (Soskic et al.), GEO (GSE126030, GSE96583 and GSE282266), ChIP-Atlas (hg38), 10x Genomics (PBMC 3k) and scBaseCount (2025-02-25). The accompanying code archive includes download scripts, reference links and Table~\ref{tab:main} scores from our \href{https://github.com/Sh1384/CS294_Final_Project_Interpretability}{project repository}.
+
+\clearpage
 
 \bibliographystyle{plainnat}
 \bibliography{references}
 
+\clearpage
 \appendix
 \input{appendix}
-
-\clearpage
-\input{checklist}
 
 \end{document}

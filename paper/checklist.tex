@@ -8,7 +8,7 @@
 \item {\bf Claims}
     \item[] Question: Do the main claims made in the abstract and introduction accurately reflect the paper's contributions and scope?
     \item[] Answer: \answerYes{}
-    \item[] Justification: The abstract and introduction state the scope of the study, which covers four frozen models, one primary T-cell contrast and one interferon contrast. Section 4 supports each claim and reports the negative and model-dependent findings alongside the positive ones.
+    \item[] Justification: The abstract and introduction state the scope of the study, which covers four frozen models and a primary T-cell stimulation contrast. Section 4 supports each claim and reports the negative and model-dependent findings alongside the positive ones.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the abstract and introduction do not include the claims made in the paper.
@@ -20,7 +20,7 @@
 \item {\bf Limitations}
     \item[] Question: Does the paper discuss the limitations of the work performed by the authors?
     \item[] Answer: \answerYes{}
-    \item[] Justification: Section 5 discusses the main limitations and Appendix~\ref{app:limitations} adds further ones. They include the four-donor primary dataset, the two metric revisions, decoder-based validity and the uncalibrated CRISPR comparison.
+    \item[] Justification: Section 5 discusses the main limitations and Appendix~\ref{app:limitations} adds further ones. They include the four-donor primary dataset, possible batch effects and decoder-based validity. Appendix~\ref{app:methods} describes the two metric revisions.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the paper has no limitation while the answer \answerNo{} means that the paper has limitations, but those are not discussed in the paper. 
@@ -70,7 +70,7 @@
 \item {\bf Open access to data and code}
     \item[] Question: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?
     \item[] Answer: \answerNo{}
-    \item[] Justification: All datasets and model checkpoints are public and we cite their sources (Appendix~\ref{app:data}). We do not include the analysis code with this submission and intend to release it.
+    \item[] Justification: All datasets and model checkpoints are public and we cite their sources (Appendix~\ref{app:data}). The code archive includes analysis scripts and instructions. Public access to the repository and a full rerun from raw data have not been verified.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that paper does not include experiments requiring code.
@@ -98,7 +98,7 @@
 \item {\bf Experiment statistical significance}
     \item[] Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
     \item[] Answer: \answerYes{}
-    \item[] Justification: We report means over five SAE seeds, bootstrap intervals over cells and over donors, and agreement between donor folds (Appendix~\ref{app:methods}, Figure~\ref{fig:validation}D). PCA, ICA and diff-of-means are single fits. We report the CRISPR comparison without significance levels because its null distribution is not calibrated.
+    \item[] Justification: We report means over five SAE seeds, bootstrap intervals over cells and over donors, and agreement between donor folds (Appendix~\ref{app:methods}, Figure~\ref{app:fig:transfer_replication}). PCA, ICA and diff-of-means are single fits.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the paper does not include experiments.
@@ -114,8 +114,8 @@
 
 \item {\bf Experiments compute resources}
     \item[] Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
-    \item[] Answer: \answerYes{}
-    \item[] Justification: Appendix~\ref{app:methods} states the GPU type, the single-GPU job format and the cost of the largest workload. We do not itemise run times for the remaining jobs.
+    \item[] Answer: \answerNo{}
+    \item[] Justification: Appendix~\ref{app:methods} reports the GPU type and atlas extraction cost. We do not report the runtime of each experiment.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the paper does not include experiments.
@@ -165,7 +165,7 @@
 \item {\bf Licenses for existing assets}
     \item[] Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?
     \item[] Answer: \answerNo{}
-    \item[] Justification: We cite the creators of all models, datasets and software and list the data sources in Appendix~\ref{app:data}. We do not list the licence of each asset individually.
+    \item[] Justification: We cite the model and dataset sources and name the software packages in Appendices~\ref{app:data} and~\ref{app:methods}. We do not list the licence of each asset individually.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the paper does not use existing assets.
@@ -180,8 +180,8 @@
 
 \item {\bf New assets}
     \item[] Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?
-    \item[] Answer: \answerNA{}
-    \item[] Justification: We release no new assets with this submission.
+    \item[] Answer: \answerYes{}
+    \item[] Justification: The README documents the analysis scripts, data sources and archived evaluation scores.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the paper does not release new assets.
@@ -217,7 +217,7 @@
     \item[] Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does \emph{not} impact the core methodology, scientific rigor, or originality of the research, declaration is not required.
     %this research? 
     \item[] Answer: \answerYes{}
-    \item[] Justification: We used an LLM-based coding assistant to implement and run parts of the analysis pipeline and to help draft the manuscript, as Appendix~\ref{app:limitations} declares. We reviewed the code, results and text.
+    \item[] Justification: We used an LLM-based coding assistant to implement and run parts of the analysis pipeline and to help draft the manuscript, as described in the AI use statement. We reviewed the code, results and text.
     \item[] Guidelines:
     \begin{itemize}
         \item The answer \answerNA{} means that the core method development in this research does not involve LLMs as any important, original, or non-standard components.

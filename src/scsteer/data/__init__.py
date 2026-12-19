@@ -1,6 +1,6 @@
 """Data loaders for the scsteer project. All paths are repo-relative (data/ is gitignored).
 
-See data/README.md for provenance, cell counts and caveats of every file.
+See README.md for data sources and preparation commands.
 """
 from __future__ import annotations
 
